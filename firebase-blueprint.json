@@ -1,0 +1,307 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil del operador o médico autenticado en ISSSTEMERGENCIAS.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "baseDefault": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "PacienteInfo": {
+      "title": "PacienteInfo",
+      "description": "Datos de identificación y contacto del paciente.",
+      "type": "object",
+      "properties": {
+        "edad": { "type": "string", "maxLength": 20 },
+        "sexo": { "type": "string", "enum": ["", "M", "F", "Otro"], "maxLength": 10 },
+        "telCasa": { "type": "string", "maxLength": 30 },
+        "telCel": { "type": "string", "maxLength": 30 },
+        "umf": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["edad", "sexo", "telCasa", "telCel", "umf"]
+    },
+    "DomicilioInfo": {
+      "title": "DomicilioInfo",
+      "description": "Dirección del servicio o domicilio del paciente.",
+      "type": "object",
+      "properties": {
+        "calle": { "type": "string", "maxLength": 160 },
+        "colonia": { "type": "string", "maxLength": 120 },
+        "entre": { "type": "string", "maxLength": 120 },
+        "y": { "type": "string", "maxLength": 120 },
+        "referencia": { "type": "string", "maxLength": 200 },
+        "delegacionMunicipio": { "type": "string", "maxLength": 120 },
+        "codigoPostal": { "type": "string", "maxLength": 12 },
+        "ciudad": { "type": "string", "maxLength": 80 },
+        "estado": { "type": "string", "maxLength": 80 }
+      },
+      "required": [
+        "calle",
+        "colonia",
+        "entre",
+        "y",
+        "referencia",
+        "delegacionMunicipio",
+        "codigoPostal",
+        "ciudad",
+        "estado"
+      ]
+    },
+    "ReporteInfo": {
+      "title": "ReporteInfo",
+      "description": "Datos clínicos, signos vitales iniciales, autorización médica y destino de traslado.",
+      "type": "object",
+      "properties": {
+        "solicita": { "type": "string", "maxLength": 120 },
+        "parentesco": { "type": "string", "maxLength": 60 },
+        "hospital": { "type": "string", "maxLength": 140 },
+        "cargo": { "type": "string", "maxLength": 80 },
+        "tel": { "type": "string", "maxLength": 30 },
+        "probableDx": { "type": "string", "maxLength": 250 },
+        "ta": { "type": "string", "maxLength": 24 },
+        "fc": { "type": "string", "maxLength": 24 },
+        "temp": { "type": "string", "maxLength": 24 },
+        "fr": { "type": "string", "maxLength": 24 },
+        "glucosa": { "type": "string", "maxLength": 24 },
+        "estadoPaciente": { "type": "string", "maxLength": 160 },
+        "intubado": { "type": "boolean" },
+        "aminas": { "type": "boolean" },
+        "spo2": { "type": "string", "maxLength": 24 },
+        "medicoAutoriza": { "type": "string", "maxLength": 120 },
+        "cargoAutoriza": { "type": "string", "maxLength": 80 },
+        "medicoRecibe": { "type": "string", "maxLength": 120 },
+        "area": { "type": "string", "maxLength": 80 },
+        "numResponsiva": { "type": "string", "maxLength": 60 },
+        "nombreMedico": { "type": "string", "maxLength": 120 },
+        "destinoTraslado": { "type": "string", "maxLength": 160 },
+        "liberacionMp": { "type": "boolean" }
+      },
+      "required": [
+        "solicita",
+        "parentesco",
+        "hospital",
+        "cargo",
+        "tel",
+        "probableDx",
+        "ta",
+        "fc",
+        "temp",
+        "fr",
+        "glucosa",
+        "estadoPaciente",
+        "intubado",
+        "aminas",
+        "spo2",
+        "medicoAutoriza",
+        "cargoAutoriza",
+        "medicoRecibe",
+        "area",
+        "numResponsiva",
+        "nombreMedico",
+        "destinoTraslado",
+        "liberacionMp"
+      ]
+    },
+    "PersonalInfo": {
+      "title": "PersonalInfo",
+      "description": "Tripulación asignada, base y turno.",
+      "type": "object",
+      "properties": {
+        "operador": { "type": "string", "maxLength": 120 },
+        "medico": { "type": "string", "maxLength": 120 },
+        "paramedico": { "type": "string", "maxLength": 120 },
+        "enfermero": { "type": "string", "maxLength": 120 },
+        "baseAtiende": { "type": "string", "maxLength": 80 },
+        "turno": { "type": "string", "maxLength": 40 },
+        "otro": { "type": "string", "maxLength": 80 },
+        "radioOperador": { "type": "string", "maxLength": 120 },
+        "medicoValora": { "type": "string", "maxLength": 120 }
+      },
+      "required": [
+        "operador",
+        "medico",
+        "paramedico",
+        "enfermero",
+        "baseAtiende",
+        "turno",
+        "otro",
+        "radioOperador",
+        "medicoValora"
+      ]
+    },
+    "UnidadInfo": {
+      "title": "UnidadInfo",
+      "description": "Telemetría de ambulancia, horarios operativos, combustible, oxígeno y condiciones.",
+      "type": "object",
+      "properties": {
+        "kmSalida": { "type": "string", "maxLength": 20 },
+        "kmLlegada": { "type": "string", "maxLength": 20 },
+        "llamadaBase": { "type": "string", "maxLength": 20 },
+        "cubriendo": { "type": "string", "maxLength": 60 },
+        "escena": { "type": "string", "maxLength": 20 },
+        "traslado": { "type": "string", "maxLength": 20 },
+        "hospital": { "type": "string", "maxLength": 20 },
+        "disponibilidad": { "type": "string", "maxLength": 20 },
+        "llegadaBase": { "type": "string", "maxLength": 20 },
+        "nivelCombustible": { "type": "string", "maxLength": 30 },
+        "o2Fijo": { "type": "string", "maxLength": 40 },
+        "o2FijoNivel": { "type": "string", "maxLength": 20 },
+        "o2Portatil": { "type": "string", "maxLength": 40 },
+        "o2PortatilNivel": { "type": "string", "maxLength": 20 },
+        "condiciones": { "type": "string", "maxLength": 240 }
+      },
+      "required": [
+        "kmSalida",
+        "kmLlegada",
+        "llamadaBase",
+        "cubriendo",
+        "escena",
+        "traslado",
+        "hospital",
+        "disponibilidad",
+        "llegadaBase",
+        "nivelCombustible",
+        "o2Fijo",
+        "o2FijoNivel",
+        "o2Portatil",
+        "o2PortatilNivel",
+        "condiciones"
+      ]
+    },
+    "CierreInfo": {
+      "title": "CierreInfo",
+      "description": "Cancelación, camilla y observaciones de la hoja frontal.",
+      "type": "object",
+      "properties": {
+        "canceladoPor": { "type": "string", "maxLength": 140 },
+        "seQuedoCamilla": { "type": "boolean" },
+        "observaciones": { "type": "string", "maxLength": 1200 }
+      },
+      "required": ["canceladoPor", "seQuedoCamilla", "observaciones"]
+    },
+    "ValoracionInfo": {
+      "title": "ValoracionInfo",
+      "description": "Página 2: Valoración del servicio, signos vitales de seguimiento y observaciones.",
+      "type": "object",
+      "properties": {
+        "personalValora": { "type": "string", "maxLength": 500 },
+        "fc": { "type": "string", "maxLength": 30 },
+        "fr": { "type": "string", "maxLength": 30 },
+        "ta": { "type": "string", "maxLength": 30 },
+        "glasgow": { "type": "string", "maxLength": 20 },
+        "glucosa": { "type": "string", "maxLength": 30 },
+        "criterio1": { "type": "boolean" },
+        "criterio2": { "type": "boolean" },
+        "criterio3": { "type": "boolean" },
+        "criterio4": { "type": "boolean" },
+        "observaciones": { "type": "string", "maxLength": 2000 }
+      },
+      "required": [
+        "personalValora",
+        "fc",
+        "fr",
+        "ta",
+        "glasgow",
+        "glucosa",
+        "criterio1",
+        "criterio2",
+        "criterio3",
+        "criterio4",
+        "observaciones"
+      ]
+    },
+    "ServiceSheet": {
+      "title": "ServiceSheet",
+      "description": "Hoja de Servicio completa de ISSSTEMERGENCIAS (Páginas 1 y 2).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "folio": { "type": "string", "maxLength": 40 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "hora": { "type": "string", "maxLength": 20 },
+        "status": {
+          "type": "string",
+          "enum": ["borrador", "completado", "cancelado"],
+          "maxLength": 20
+        },
+        "tipoServicio": {
+          "type": "array",
+          "description": "Tipos de servicio seleccionados: Urgencia, Valoración, Traslado, Evento, Otro."
+        },
+        "pacienteNombre": { "type": "string", "maxLength": 120 },
+        "ambulancia": { "type": "string", "maxLength": 40 },
+        "kmRecorridos": { "type": "number" },
+        "paciente": { "$ref": "#/entities/PacienteInfo" },
+        "domicilio": { "$ref": "#/entities/DomicilioInfo" },
+        "reporte": { "$ref": "#/entities/ReporteInfo" },
+        "personal": { "$ref": "#/entities/PersonalInfo" },
+        "unidad": { "$ref": "#/entities/UnidadInfo" },
+        "cierre": { "$ref": "#/entities/CierreInfo" },
+        "valoracion": { "$ref": "#/entities/ValoracionInfo" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "folio",
+        "fecha",
+        "hora",
+        "status",
+        "tipoServicio",
+        "pacienteNombre",
+        "ambulancia",
+        "kmRecorridos",
+        "paciente",
+        "domicilio",
+        "reporte",
+        "personal",
+        "unidad",
+        "cierre",
+        "valoracion",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfil privado del usuario autenticado (PII aislada al propietario)."
+    },
+    "/serviceSheets/{sheetId}": {
+      "schema": { "$ref": "#/entities/ServiceSheet" },
+      "description": "Hojas de Servicio ISSSTEMERGENCIAS creadas por cada usuario autenticado."
+    }
+  }
+}

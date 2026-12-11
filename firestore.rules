@@ -1,0 +1,307 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Primitives & Helpers
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        (request.auth.token.email == 'albingcomuni@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(ownerId) {
+      return isVerified() && request.auth.uid == ownerId;
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'baseDefault', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isStr(data.displayName, 120)
+        && isStr(data.email, 160)
+        && (!('baseDefault' in data) || isStr(data.baseDefault, 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaciente(p) {
+      return p is map
+        && p.keys().hasAll(['edad', 'sexo', 'telCasa', 'telCel', 'umf'])
+        && p.keys().hasOnly(['edad', 'sexo', 'telCasa', 'telCel', 'umf'])
+        && isStr(p.edad, 20)
+        && p.sexo in ['', 'M', 'F', 'Otro']
+        && isStr(p.telCasa, 30)
+        && isStr(p.telCel, 30)
+        && isStr(p.umf, 120);
+    }
+
+    function isValidDomicilio(d) {
+      return d is map
+        && d.keys().hasAll(['calle', 'colonia', 'entre', 'y', 'referencia', 'delegacionMunicipio', 'codigoPostal', 'ciudad', 'estado'])
+        && d.keys().hasOnly(['calle', 'colonia', 'entre', 'y', 'referencia', 'delegacionMunicipio', 'codigoPostal', 'ciudad', 'estado'])
+        && isStr(d.calle, 160)
+        && isStr(d.colonia, 120)
+        && isStr(d.entre, 120)
+        && isStr(d.y, 120)
+        && isStr(d.referencia, 200)
+        && isStr(d.delegacionMunicipio, 120)
+        && isStr(d.codigoPostal, 12)
+        && isStr(d.ciudad, 80)
+        && isStr(d.estado, 80);
+    }
+
+    function isValidReporte(r) {
+      return r is map
+        && r.keys().hasAll([
+          'solicita', 'parentesco', 'hospital', 'cargo', 'tel', 'probableDx',
+          'ta', 'fc', 'temp', 'fr', 'glucosa', 'estadoPaciente',
+          'intubado', 'aminas', 'spo2', 'medicoAutoriza', 'cargoAutoriza',
+          'medicoRecibe', 'area', 'numResponsiva', 'nombreMedico',
+          'destinoTraslado', 'liberacionMp'
+        ])
+        && r.keys().hasOnly([
+          'solicita', 'parentesco', 'hospital', 'cargo', 'tel', 'probableDx',
+          'ta', 'fc', 'temp', 'fr', 'glucosa', 'estadoPaciente',
+          'intubado', 'aminas', 'spo2', 'medicoAutoriza', 'cargoAutoriza',
+          'medicoRecibe', 'area', 'numResponsiva', 'nombreMedico',
+          'destinoTraslado', 'liberacionMp'
+        ])
+        && isStr(r.solicita, 120)
+        && isStr(r.parentesco, 60)
+        && isStr(r.hospital, 140)
+        && isStr(r.cargo, 80)
+        && isStr(r.tel, 30)
+        && isStr(r.probableDx, 250)
+        && isStr(r.ta, 24)
+        && isStr(r.fc, 24)
+        && isStr(r.temp, 24)
+        && isStr(r.fr, 24)
+        && isStr(r.glucosa, 24)
+        && isStr(r.estadoPaciente, 160)
+        && r.intubado is bool
+        && r.aminas is bool
+        && isStr(r.spo2, 24)
+        && isStr(r.medicoAutoriza, 120)
+        && isStr(r.cargoAutoriza, 80)
+        && isStr(r.medicoRecibe, 120)
+        && isStr(r.area, 80)
+        && isStr(r.numResponsiva, 60)
+        && isStr(r.nombreMedico, 120)
+        && isStr(r.destinoTraslado, 160)
+        && r.liberacionMp is bool;
+    }
+
+    function isValidPersonal(per) {
+      return per is map
+        && per.keys().hasAll(['operador', 'medico', 'paramedico', 'enfermero', 'baseAtiende', 'turno', 'otro', 'radioOperador', 'medicoValora'])
+        && per.keys().hasOnly(['operador', 'medico', 'paramedico', 'enfermero', 'baseAtiende', 'turno', 'otro', 'radioOperador', 'medicoValora'])
+        && isStr(per.operador, 120)
+        && isStr(per.medico, 120)
+        && isStr(per.paramedico, 120)
+        && isStr(per.enfermero, 120)
+        && isStr(per.baseAtiende, 80)
+        && isStr(per.turno, 40)
+        && isStr(per.otro, 80)
+        && isStr(per.radioOperador, 120)
+        && isStr(per.medicoValora, 120);
+    }
+
+    function isValidUnidad(u) {
+      return u is map
+        && u.keys().hasAll([
+          'kmSalida', 'kmLlegada', 'llamadaBase', 'cubriendo', 'escena',
+          'traslado', 'hospital', 'disponibilidad', 'llegadaBase',
+          'nivelCombustible', 'o2Fijo', 'o2FijoNivel', 'o2Portatil',
+          'o2PortatilNivel', 'condiciones'
+        ])
+        && u.keys().hasOnly([
+          'kmSalida', 'kmLlegada', 'llamadaBase', 'cubriendo', 'escena',
+          'traslado', 'hospital', 'disponibilidad', 'llegadaBase',
+          'nivelCombustible', 'o2Fijo', 'o2FijoNivel', 'o2Portatil',
+          'o2PortatilNivel', 'condiciones'
+        ])
+        && isStr(u.kmSalida, 20)
+        && isStr(u.kmLlegada, 20)
+        && isStr(u.llamadaBase, 20)
+        && isStr(u.cubriendo, 60)
+        && isStr(u.escena, 20)
+        && isStr(u.traslado, 20)
+        && isStr(u.hospital, 20)
+        && isStr(u.disponibilidad, 20)
+        && isStr(u.llegadaBase, 20)
+        && isStr(u.nivelCombustible, 30)
+        && isStr(u.o2Fijo, 40)
+        && isStr(u.o2FijoNivel, 20)
+        && isStr(u.o2Portatil, 40)
+        && isStr(u.o2PortatilNivel, 20)
+        && isStr(u.condiciones, 240);
+    }
+
+    function isValidCierre(c) {
+      return c is map
+        && c.keys().hasAll(['canceladoPor', 'seQuedoCamilla', 'observaciones'])
+        && c.keys().hasOnly(['canceladoPor', 'seQuedoCamilla', 'observaciones'])
+        && isStr(c.canceladoPor, 140)
+        && c.seQuedoCamilla is bool
+        && isStr(c.observaciones, 1200);
+    }
+
+    function isValidValoracion(v) {
+      return v is map
+        && v.keys().hasAll([
+          'personalValora', 'fc', 'fr', 'ta', 'glasgow', 'glucosa',
+          'criterio1', 'criterio2', 'criterio3', 'criterio4', 'observaciones'
+        ])
+        && v.keys().hasOnly([
+          'personalValora', 'fc', 'fr', 'ta', 'glasgow', 'glucosa',
+          'criterio1', 'criterio2', 'criterio3', 'criterio4', 'observaciones'
+        ])
+        && isStr(v.personalValora, 500)
+        && isStr(v.fc, 30)
+        && isStr(v.fr, 30)
+        && isStr(v.ta, 30)
+        && isStr(v.glasgow, 20)
+        && isStr(v.glucosa, 30)
+        && v.criterio1 is bool
+        && v.criterio2 is bool
+        && v.criterio3 is bool
+        && v.criterio4 is bool
+        && isStr(v.observaciones, 2000);
+    }
+
+    function isValidServiceSheet(data) {
+      return data.keys().hasAll([
+          'ownerId', 'folio', 'fecha', 'hora', 'status', 'tipoServicio',
+          'pacienteNombre', 'ambulancia', 'kmRecorridos',
+          'paciente', 'domicilio', 'reporte', 'personal', 'unidad',
+          'cierre', 'valoracion', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'folio', 'fecha', 'hora', 'status', 'tipoServicio',
+          'pacienteNombre', 'ambulancia', 'kmRecorridos',
+          'paciente', 'domicilio', 'reporte', 'personal', 'unidad',
+          'cierre', 'valoracion', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isStr(data.folio, 40)
+        && isStr(data.fecha, 20)
+        && isStr(data.hora, 20)
+        && data.status in ['borrador', 'completado', 'cancelado']
+        && data.tipoServicio is list
+        && data.tipoServicio.size() <= 5
+        && data.tipoServicio.hasOnly(['Urgencia', 'Valoración', 'Traslado', 'Evento', 'Otro'])
+        && isStr(data.pacienteNombre, 120)
+        && isStr(data.ambulancia, 40)
+        && (data.kmRecorridos is number)
+        && data.kmRecorridos >= 0
+        && data.kmRecorridos <= 999999
+        && isValidPaciente(data.paciente)
+        && isValidDomicilio(data.domicilio)
+        && isValidReporte(data.reporte)
+        && isValidPersonal(data.personal)
+        && isValidUnidad(data.unidad)
+        && isValidCierre(data.cierre)
+        && isValidValoracion(data.valoracion)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collections
+    // ---------------------------------------------------------
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerified() && request.auth.uid == adminId;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'baseDefault', 'updatedAt']);
+    }
+
+    match /serviceSheets/{sheetId} {
+      allow get: if isValidId(sheetId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(sheetId)
+        && isVerified()
+        && isValidServiceSheet(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(sheetId)
+        && isVerified()
+        && isValidServiceSheet(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'folio', 'fecha', 'hora', 'status', 'tipoServicio',
+          'pacienteNombre', 'ambulancia', 'kmRecorridos',
+          'paciente', 'domicilio', 'reporte', 'personal', 'unidad',
+          'cierre', 'valoracion', 'updatedAt'
+        ])
+        && (
+          isAdmin() ||
+          (isOwner(existing().ownerId) && existing().status == 'borrador')
+        );
+
+      allow delete: if isValidId(sheetId) && (
+        isAdmin() || (isOwner(existing().ownerId) && existing().status == 'borrador')
+      );
+    }
+  }
+}

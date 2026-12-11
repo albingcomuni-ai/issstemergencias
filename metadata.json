@@ -1,0 +1,6 @@
+{
+  "name": "ISSSTEMERGENCIAS — Hoja de Servicio",
+  "description": "Sistema digital de registro, valoración clínica, control operativo e impresión oficial de Hojas de Servicio para ambulancias de ISSSTEMERGENCIAS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
