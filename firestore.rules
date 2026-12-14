@@ -99,6 +99,7 @@ service cloud.firestore {
         ])
         && r.keys().hasOnly([
           'solicita', 'parentesco', 'hospital', 'cargo', 'tel', 'probableDx',
+          'cie10', 'cie9',
           'ta', 'fc', 'temp', 'fr', 'glucosa', 'estadoPaciente',
           'intubado', 'aminas', 'spo2', 'medicoAutoriza', 'cargoAutoriza',
           'medicoRecibe', 'area', 'numResponsiva', 'nombreMedico',
@@ -110,6 +111,8 @@ service cloud.firestore {
         && isStr(r.cargo, 80)
         && isStr(r.tel, 30)
         && isStr(r.probableDx, 250)
+        && (!('cie10' in r) || isStr(r.cie10, 140))
+        && (!('cie9' in r) || isStr(r.cie9, 140))
         && isStr(r.ta, 24)
         && isStr(r.fc, 24)
         && isStr(r.temp, 24)
@@ -221,7 +224,7 @@ service cloud.firestore {
           'cierre', 'valoracion', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
-        && isStr(data.folio, 40)
+        && isStr(data.folio, 120)
         && isStr(data.fecha, 20)
         && isStr(data.hora, 20)
         && data.status in ['borrador', 'completado', 'cancelado']

@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Download,
+  FileDown,
   FilePlus2,
+  Loader2,
   Printer,
   RotateCcw,
   Search,
@@ -16,6 +19,7 @@ import {
   computeExecutiveReport,
   exportExecutiveReportCsv,
 } from '../lib/executiveAnalytics';
+import { downloadExecutiveReportPdf } from '../lib/pdfExport';
 import {
   ServiceSheet,
   ServiceStatus,
@@ -70,7 +74,7 @@ const DimensionTableCard: React.FC<DimensionTableCardProps> = ({
   const visible = expanded ? filteredBuckets : filteredBuckets.slice(0, 8);
 
   return (
-    <section className="bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
+    <section className="bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col print:break-inside-avoid">
       <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-base font-semibold text-slate-900">{title}</h3>
@@ -195,26 +199,74 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
 }) => {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [baseFilter, setBaseFilter] = useState('Todas');
+  const [turnoFilter, setTurnoFilter] = useState('Todos');
   const [tipoFilter, setTipoFilter] = useState<TipoServicio | 'Todos'>('Todos');
   const [statusFilter, setStatusFilter] = useState<ServiceStatus | 'Todos'>('Todos');
 
   const [doctorScope, setDoctorScope] = useState<DoctorMetricScope>('combinado');
   const [sankeyOriginMode, setSankeyOriginMode] = useState<SankeyOriginMode>('delegacion');
   const [sankeyDepthMode, setSankeyDepthMode] = useState<SankeyDepthMode>('2-level');
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  const availableBases = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of sheets) {
+      const clean = (s.personal?.baseAtiende || '').replace(/\s+/g, ' ').trim();
+      if (clean) {
+        const key = clean.toLowerCase();
+        if (!map.has(key)) map.set(key, clean);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [sheets]);
+
+  const availableTurnos = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of sheets) {
+      const clean = (s.personal?.turno || '').replace(/\s+/g, ' ').trim();
+      if (clean) {
+        const key = clean.toLowerCase();
+        if (!map.has(key)) map.set(key, clean);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [sheets]);
+
+  const hasInvalidDateRange = Boolean(dateFrom && dateTo && dateFrom > dateTo);
 
   const hasActiveFilters = Boolean(
-    dateFrom || dateTo || tipoFilter !== 'Todos' || statusFilter !== 'Todos',
+    dateFrom ||
+      dateTo ||
+      baseFilter !== 'Todas' ||
+      turnoFilter !== 'Todos' ||
+      tipoFilter !== 'Todos' ||
+      statusFilter !== 'Todos',
   );
 
   const filteredSheets = useMemo(() => {
     return sheets.filter((s) => {
-      if (dateFrom && s.fecha && s.fecha < dateFrom) return false;
-      if (dateTo && s.fecha && s.fecha > dateTo) return false;
-      if (tipoFilter !== 'Todos' && !s.tipoServicio.includes(tipoFilter)) return false;
+      if (dateFrom && (!s.fecha || s.fecha < dateFrom)) return false;
+      if (dateTo && (!s.fecha || s.fecha > dateTo)) return false;
+      if (baseFilter !== 'Todas') {
+        const sheetBase = (s.personal?.baseAtiende || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (sheetBase !== baseFilter.toLowerCase()) return false;
+      }
+      if (turnoFilter !== 'Todos') {
+        const sheetTurno = (s.personal?.turno || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (sheetTurno !== turnoFilter.toLowerCase()) return false;
+      }
+      if (
+        tipoFilter !== 'Todos' &&
+        (!Array.isArray(s.tipoServicio) || !s.tipoServicio.includes(tipoFilter))
+      ) {
+        return false;
+      }
       if (statusFilter !== 'Todos' && s.status !== statusFilter) return false;
       return true;
     });
-  }, [sheets, dateFrom, dateTo, tipoFilter, statusFilter]);
+  }, [sheets, dateFrom, dateTo, baseFilter, turnoFilter, tipoFilter, statusFilter]);
 
   const report = useMemo(
     () => computeExecutiveReport(filteredSheets, doctorScope),
@@ -229,8 +281,37 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
   const handleResetFilters = () => {
     setDateFrom('');
     setDateTo('');
+    setBaseFilter('Todas');
+    setTurnoFilter('Todos');
     setTipoFilter('Todos');
     setStatusFilter('Todos');
+  };
+
+  const filterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (dateFrom) parts.push(`Desde ${dateFrom}`);
+    if (dateTo) parts.push(`Hasta ${dateTo}`);
+    if (baseFilter !== 'Todas') parts.push(`Base: ${baseFilter}`);
+    if (turnoFilter !== 'Todos') parts.push(`Turno: ${turnoFilter}`);
+    if (tipoFilter !== 'Todos') parts.push(`Tipo: ${tipoFilter}`);
+    if (statusFilter !== 'Todos') parts.push(`Estado: ${statusFilter}`);
+    return parts.length > 0 ? parts.join(' · ') : 'Todos los registros';
+  }, [dateFrom, dateTo, baseFilter, turnoFilter, tipoFilter, statusFilter]);
+
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
+    setPdfError(null);
+    try {
+      await downloadExecutiveReportPdf(report, filterSummary);
+    } catch (err) {
+      setPdfError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo generar el PDF del Reporte Ejecutivo.',
+      );
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   if (loading) {
@@ -259,7 +340,7 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
           Reporte Ejecutivo sin registros disponibles
         </h2>
         <p className="text-sm text-slate-500 leading-relaxed mb-6">
-          Registra hojas de servicio para generar automáticamente el análisis por colonia, delegación o municipio, padecimiento, base, turno, médico, ambulancia y el diagrama Sankey de origen–destino.
+          Registra hojas de servicio para generar automáticamente el análisis por colonia, delegación o municipio, padecimiento, CIE-10/CIE-9, base, turno, médico, ambulancia y el diagrama Sankey de origen–destino.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3">
           <button
@@ -287,12 +368,13 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
     <div className="space-y-6">
       {/* Encabezado imprimible del reporte ejecutivo */}
       <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+        <div className="hidden print:flex w-full items-center justify-between gap-6 pb-3 border-b border-slate-300">
+          <IsssteInstitutionalMark className="h-12 w-auto" />
+          <IssstemergenciasEmblem className="h-12 w-12" />
+        </div>
+
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
-            <div className="hidden print:flex items-center justify-between gap-6 pb-3 mb-3 border-b border-slate-300">
-              <IsssteInstitutionalMark />
-              <IssstemergenciasEmblem className="h-10 w-10" />
-            </div>
             <div className="text-xs text-slate-500">
               ISSSTEMERGENCIAS · Análisis Operativo y Clínico
             </div>
@@ -304,7 +386,8 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
               <span className="font-mono tabular-nums font-semibold text-slate-800">
                 {filteredSheets.length}
               </span>{' '}
-              {filteredSheets.length === 1 ? 'hoja de servicio' : 'hojas de servicio'}.
+              {filteredSheets.length === 1 ? 'hoja de servicio' : 'hojas de servicio'}
+              {hasActiveFilters ? ` (de ${sheets.length} totales)` : ''}.
             </p>
           </div>
 
@@ -320,8 +403,22 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
             </button>
             <button
               type="button"
+              disabled={filteredSheets.length === 0 || downloadingPdf}
+              onClick={handleDownloadPdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 bg-white rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {downloadingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileDown className="w-3.5 h-3.5" />
+              )}
+              <span>{downloadingPdf ? 'Generando PDF...' : 'Guardar PDF'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={filteredSheets.length === 0}
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-teal-900 rounded-md hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-teal-900 rounded-md hover:bg-teal-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Imprimir Reporte</span>
@@ -329,78 +426,130 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
           </div>
         </div>
 
+        {pdfError && (
+          <div className="no-print px-3.5 py-2 text-xs text-red-800 bg-red-50 border border-red-200 rounded-md">
+            {pdfError}
+          </div>
+        )}
+
         {/* Barra de filtros ejecutivos */}
-        <div className="no-print pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-          <div className="lg:col-span-2">
-            <label htmlFor="rep-exec-from" className="block text-[11px] font-medium text-slate-600 mb-1">
-              Fecha desde
-            </label>
-            <input
-              id="rep-exec-from"
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
-            />
+        <div className="no-print pt-4 border-t border-slate-200 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+            <div className="lg:col-span-2">
+              <label htmlFor="rep-exec-from" className="block text-[11px] font-medium text-slate-600 mb-1">
+                Fecha desde
+              </label>
+              <input
+                id="rep-exec-from"
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
+              />
+            </div>
+            <div className="lg:col-span-2">
+              <label htmlFor="rep-exec-to" className="block text-[11px] font-medium text-slate-600 mb-1">
+                Fecha hasta
+              </label>
+              <input
+                id="rep-exec-to"
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
+              />
+            </div>
+            <div className="lg:col-span-2">
+              <label htmlFor="rep-exec-base" className="block text-[11px] font-medium text-slate-600 mb-1">
+                Base operativa
+              </label>
+              <select
+                id="rep-exec-base"
+                value={baseFilter}
+                onChange={(e) => setBaseFilter(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
+              >
+                <option value="Todas">Todas las bases</option>
+                {availableBases.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="lg:col-span-2">
+              <label htmlFor="rep-exec-turno" className="block text-[11px] font-medium text-slate-600 mb-1">
+                Turno
+              </label>
+              <select
+                id="rep-exec-turno"
+                value={turnoFilter}
+                onChange={(e) => setTurnoFilter(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
+              >
+                <option value="Todos">Todos los turnos</option>
+                {availableTurnos.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="lg:col-span-2">
+              <label htmlFor="rep-exec-tipo" className="block text-[11px] font-medium text-slate-600 mb-1">
+                Tipo de servicio
+              </label>
+              <select
+                id="rep-exec-tipo"
+                value={tipoFilter}
+                onChange={(e) => setTipoFilter(e.target.value as TipoServicio | 'Todos')}
+                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
+              >
+                <option value="Todos">Todos</option>
+                {TIPO_SERVICIO_OPTIONS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="lg:col-span-2">
+              <label htmlFor="rep-exec-status" className="block text-[11px] font-medium text-slate-600 mb-1">
+                Estado
+              </label>
+              <select
+                id="rep-exec-status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as ServiceStatus | 'Todos')}
+                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
+              >
+                <option value="Todos">Todos</option>
+                <option value="completado">Completado</option>
+                <option value="borrador">Borrador</option>
+                <option value="cancelado">Cancelado</option>
+              </select>
+            </div>
           </div>
-          <div className="lg:col-span-2">
-            <label htmlFor="rep-exec-to" className="block text-[11px] font-medium text-slate-600 mb-1">
-              Fecha hasta
-            </label>
-            <input
-              id="rep-exec-to"
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
-            />
-          </div>
-          <div className="lg:col-span-4">
-            <label htmlFor="rep-exec-tipo" className="block text-[11px] font-medium text-slate-600 mb-1">
-              Tipo de servicio
-            </label>
-            <select
-              id="rep-exec-tipo"
-              value={tipoFilter}
-              onChange={(e) => setTipoFilter(e.target.value as TipoServicio | 'Todos')}
-              className="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
-            >
-              <option value="Todos">Todos los tipos de servicio</option>
-              {TIPO_SERVICIO_OPTIONS.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="lg:col-span-2">
-            <label htmlFor="rep-exec-status" className="block text-[11px] font-medium text-slate-600 mb-1">
-              Estado
-            </label>
-            <select
-              id="rep-exec-status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as ServiceStatus | 'Todos')}
-              className="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
-            >
-              <option value="Todos">Todos</option>
-              <option value="completado">Completado</option>
-              <option value="borrador">Borrador</option>
-              <option value="cancelado">Cancelado</option>
-            </select>
-          </div>
-          <div className="lg:col-span-2 flex justify-end">
-            {hasActiveFilters && (
+
+          {hasInvalidDateRange && (
+            <div className="flex items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>La fecha inicial es posterior a la fecha final; ajusta el rango para ver resultados.</span>
+            </div>
+          )}
+
+          {hasActiveFilters && (
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 bg-white rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 bg-white rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Limpiar filtros</span>
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -410,7 +559,7 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
             Ninguna hoja coincide con los filtros seleccionados
           </div>
           <p className="text-xs text-slate-500">
-            Ajusta el rango de fechas, tipo de servicio o estado para visualizar las métricas.
+            Ajusta el rango de fechas, base, turno, tipo de servicio o estado para visualizar las métricas.
           </p>
           <button
             type="button"
@@ -424,7 +573,7 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
       ) : (
         <>
           {/* KPI Strip Ejecutivo */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 print:break-inside-avoid">
             <div className="bg-white border border-slate-200 rounded-lg p-5">
               <div className="text-xs font-medium text-slate-500 mb-1">Total de Servicios</div>
               <div className="text-2xl font-bold font-mono tabular-nums text-slate-900">
@@ -468,7 +617,7 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
           </div>
 
           {/* Diagrama Sankey Origen–Destino */}
-          <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+          <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4 print:break-inside-avoid">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">
@@ -534,7 +683,7 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
           </section>
 
           {/* Distribución por Tipo de Servicio */}
-          <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+          <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3 print:break-inside-avoid">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-slate-900">
                 02. Mezcla por Tipo de Servicio
@@ -587,26 +736,53 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
             />
           </div>
 
-          {/* Estadística Clínica: Padecimiento */}
-          <DimensionTableCard
-            title="05. Estadística por Padecimiento (Probable Diagnóstico)"
-            subtitle="Frecuencia clínica agrupada a partir del probable diagnóstico registrado"
-            primaryColLabel="Padecimiento / Probable Diagnóstico"
-            secondaryColLabel="Tipo de Servicio"
-            buckets={report.byPadecimiento}
-          />
+          {/* Estadística Clínica: Padecimiento y Hospital de Destino */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <DimensionTableCard
+              title="05. Estadística por Padecimiento (Probable Diagnóstico)"
+              subtitle="Frecuencia clínica agrupada a partir del probable diagnóstico registrado"
+              primaryColLabel="Padecimiento / Probable Diagnóstico"
+              secondaryColLabel="CIE-10 / Clasificación"
+              buckets={report.byPadecimiento}
+            />
+            <DimensionTableCard
+              title="06. Estadística por Hospital de Destino"
+              subtitle="Unidades receptoras con mayor volumen de traslados"
+              primaryColLabel="Hospital Receptor"
+              secondaryColLabel="Base"
+              buckets={report.byDestino}
+            />
+          </div>
+
+          {/* Estadística de Codificación Clínica CIE-10 y CIE-9 */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <DimensionTableCard
+              title="07. Diagnósticos por Código CIE-10"
+              subtitle="Distribución estandarizada según Clasificación Internacional CIE-10"
+              primaryColLabel="Código y Diagnóstico CIE-10"
+              secondaryColLabel="Probable Dx"
+              buckets={report.byCie10}
+            />
+            <DimensionTableCard
+              title="08. Procedimientos por Código CIE-9"
+              subtitle="Intervenciones y procedimientos prehospitalarios CIE-9"
+              primaryColLabel="Código y Procedimiento CIE-9"
+              secondaryColLabel="Probable Dx"
+              buckets={report.byCie9}
+            />
+          </div>
 
           {/* Estadística Operativa: Base y Turno */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <DimensionTableCard
-              title="06. Estadística por Base Operativa"
+              title="09. Estadística por Base Operativa"
               subtitle="Volumen de atención y kilometraje por base que atiende"
               primaryColLabel="Base"
               buckets={report.byBase}
               showAvgKm
             />
             <DimensionTableCard
-              title="07. Estadística por Turno"
+              title="10. Estadística por Turno"
               subtitle="Distribución de servicios completados y cancelados por turno"
               primaryColLabel="Turno"
               buckets={report.byTurno}
@@ -617,7 +793,7 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
           {/* Estadística por Médico y por Ambulancia */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <DimensionTableCard
-              title="08. Estadística por Médico"
+              title="11. Estadística por Médico"
               subtitle="Productividad y cobertura de atención médica"
               primaryColLabel="Médico"
               secondaryColLabel="Base"
@@ -629,7 +805,7 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
                   onChange={(e) => setDoctorScope(e.target.value as DoctorMetricScope)}
                   className="no-print px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
                 >
-                  <option value="combinado">Todos (Unidad / Valora)</option>
+                  <option value="combinado">Todos (Unidad / Valora / Autoriza)</option>
                   <option value="unidad">Médico de unidad</option>
                   <option value="valora">Médico que valora</option>
                   <option value="autoriza">Médico que autoriza</option>
@@ -637,7 +813,7 @@ export const ExecutiveReport: React.FC<ExecutiveReportProps> = ({
               }
             />
             <DimensionTableCard
-              title="09. Estadística por Ambulancia"
+              title="12. Estadística por Ambulancia"
               subtitle="Servicios atendidos y rendimiento de kilometraje por unidad"
               primaryColLabel="Ambulancia"
               secondaryColLabel="Base"

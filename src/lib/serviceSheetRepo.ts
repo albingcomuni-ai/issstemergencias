@@ -13,8 +13,10 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  FIELD_LIMITS,
   ServiceSheet,
   ServiceSheetDraft,
+  createEmptyServiceSheet,
   sanitizeServiceSheetForSave,
 } from '../types/serviceSheet';
 import { OperationType, db, handleFirestoreError } from './firebase';
@@ -22,7 +24,35 @@ import { OperationType, db, handleFirestoreError } from './firebase';
 const SHEETS_COLLECTION = 'serviceSheets';
 const USERS_COLLECTION = 'users';
 
-export async function ensureUserProfile(user: User): Promise<void> {
+export async function ensureUserProfile(user: User): Promise<string> {
+  const path = `${USERS_COLLECTION}/${user.uid}`;
+  const ref = doc(db, USERS_COLLECTION, user.uid);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      const defaultBase = 'Base Central';
+      await setDoc(ref, {
+        uid: user.uid,
+        displayName: (user.displayName || 'Operador').slice(0, 120),
+        email: (user.email || '').slice(0, 160),
+        baseDefault: defaultBase,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return defaultBase;
+    }
+    const data = snap.data() as { baseDefault?: string } | undefined;
+    return (data?.baseDefault || '').trim() || 'Base Central';
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function updateUserBaseDefault(
+  user: User,
+  baseName: string,
+): Promise<string> {
+  const cleanBase = baseName.replace(/\s+/g, ' ').trim().slice(0, FIELD_LIMITS.baseAtiende) || 'Base Central';
   const path = `${USERS_COLLECTION}/${user.uid}`;
   const ref = doc(db, USERS_COLLECTION, user.uid);
   try {
@@ -32,13 +62,19 @@ export async function ensureUserProfile(user: User): Promise<void> {
         uid: user.uid,
         displayName: (user.displayName || 'Operador').slice(0, 120),
         email: (user.email || '').slice(0, 160),
-        baseDefault: 'Base Central',
+        baseDefault: cleanBase,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    } else {
+      await updateDoc(ref, {
+        baseDefault: cleanBase,
+        updatedAt: serverTimestamp(),
+      });
     }
+    return cleanBase;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -172,6 +208,8 @@ export function exportSheetsAsCsv(sheets: ServiceSheet[]): void {
     'UMF',
     'Domicilio',
     'Probable Dx',
+    'CIE-10',
+    'CIE-9',
     'Hospital',
     'Destino Traslado',
     'Ambulancia',
@@ -205,6 +243,8 @@ export function exportSheetsAsCsv(sheets: ServiceSheet[]): void {
     s.paciente.umf,
     `${s.domicilio.calle}, ${s.domicilio.colonia}, ${s.domicilio.delegacionMunicipio}`,
     s.reporte.probableDx,
+    s.reporte.cie10 || '',
+    s.reporte.cie9 || '',
     s.reporte.hospital,
     s.reporte.destinoTraslado,
     s.ambulancia,
@@ -231,4 +271,97 @@ export function exportSheetsAsCsv(sheets: ServiceSheet[]): void {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+export interface DatabaseBackupPayload {
+  app: string;
+  version: number;
+  exportedAt: string;
+  activeBase: string;
+  totalRecords: number;
+  records: Omit<ServiceSheet, 'id' | 'createdAt' | 'updatedAt'>[];
+}
+
+export function exportDatabaseJson(sheets: ServiceSheet[], activeBase: string): void {
+  const payload: DatabaseBackupPayload = {
+    app: 'ISSSTEMERGENCIAS',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    activeBase,
+    totalRecords: sheets.length,
+    records: sheets.map((s) => sanitizeServiceSheetForSave(s, s.ownerId)),
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `base_datos_issstemergencias_${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export async function importDatabaseJsonToFirestore(
+  rawJson: string,
+  uid: string,
+  existingSheets: ServiceSheet[],
+): Promise<{ imported: number; skippedDuplicates: number }> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('El archivo seleccionado no contiene un formato JSON válido.');
+  }
+
+  const rawRecords: unknown[] = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { records?: unknown[] }).records)
+      ? (parsed as { records: unknown[] }).records
+      : [];
+
+  if (rawRecords.length === 0) {
+    throw new Error('No se encontraron registros válidos dentro del archivo de base de datos.');
+  }
+
+  const existingFolios = new Set(
+    existingSheets.map((s) => s.folio.trim().toLowerCase()).filter(Boolean),
+  );
+
+  let imported = 0;
+  let skippedDuplicates = 0;
+
+  for (const item of rawRecords) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Partial<ServiceSheetDraft>;
+    const template = createEmptyServiceSheet(uid);
+    const merged: ServiceSheetDraft = {
+      ...template,
+      ...raw,
+      id: undefined,
+      ownerId: uid,
+      paciente: { ...template.paciente, ...(raw.paciente || {}) },
+      domicilio: { ...template.domicilio, ...(raw.domicilio || {}) },
+      reporte: { ...template.reporte, ...(raw.reporte || {}) },
+      personal: { ...template.personal, ...(raw.personal || {}) },
+      unidad: { ...template.unidad, ...(raw.unidad || {}) },
+      cierre: { ...template.cierre, ...(raw.cierre || {}) },
+      valoracion: { ...template.valoracion, ...(raw.valoracion || {}) },
+    };
+
+    const folioKey = merged.folio.trim().toLowerCase();
+    if (folioKey && existingFolios.has(folioKey)) {
+      skippedDuplicates += 1;
+      continue;
+    }
+
+    await saveServiceSheet(merged, uid);
+    if (folioKey) existingFolios.add(folioKey);
+    imported += 1;
+  }
+
+  return { imported, skippedDuplicates };
 }

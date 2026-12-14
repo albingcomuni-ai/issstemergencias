@@ -29,6 +29,7 @@ export interface SankeyLinkInput {
   targetId: string;
   sourceLabel: string;
   targetLabel: string;
+  sourceColumn: number;
   value: number;
   totalKm: number;
   percentOfTotal: number;
@@ -58,6 +59,9 @@ export interface ExecutiveReportSummary {
   byDelegacion: StatBucket[];
   byColonia: StatBucket[];
   byPadecimiento: StatBucket[];
+  byCie10: StatBucket[];
+  byCie9: StatBucket[];
+  byDestino: StatBucket[];
   byBase: StatBucket[];
   byTurno: StatBucket[];
   byMedico: StatBucket[];
@@ -66,8 +70,14 @@ export interface ExecutiveReportSummary {
 
 function cleanText(raw: string | undefined | null, fallback: string): string {
   if (!raw) return fallback;
-  const trimmed = raw.replace(/\s+/g, ' ').trim();
+  const trimmed = String(raw).replace(/\s+/g, ' ').trim();
   return trimmed.length > 0 ? trimmed : fallback;
+}
+
+function safeKm(raw: unknown): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) return 0;
+  return num;
 }
 
 function canonicalKey(label: string): string {
@@ -112,7 +122,7 @@ function aggregateDimension(
     entry.count += 1;
     if (sheet.status === 'completado') entry.completedCount += 1;
     if (sheet.status === 'cancelado') entry.cancelledCount += 1;
-    entry.totalKm += Number(sheet.kmRecorridos) || 0;
+    entry.totalKm += safeKm(sheet.kmRecorridos);
 
     if (secondary) {
       entry.secondaryCounts[secondary] = (entry.secondaryCounts[secondary] || 0) + 1;
@@ -146,16 +156,16 @@ function aggregateDimension(
 
 export function extractMedicoName(sheet: ServiceSheet, scope: DoctorMetricScope): string {
   if (scope === 'unidad') {
-    return cleanText(sheet.personal.medico, 'Sin médico asignado');
+    return cleanText(sheet.personal?.medico, 'Sin médico asignado');
   }
   if (scope === 'valora') {
-    return cleanText(sheet.personal.medicoValora, 'Sin médico que valora');
+    return cleanText(sheet.personal?.medicoValora, 'Sin médico que valora');
   }
   if (scope === 'autoriza') {
-    return cleanText(sheet.reporte.medicoAutoriza, 'Sin médico autoriza');
+    return cleanText(sheet.reporte?.medicoAutoriza, 'Sin médico autoriza');
   }
   return cleanText(
-    sheet.personal.medico || sheet.personal.medicoValora || sheet.reporte.medicoAutoriza,
+    sheet.personal?.medico || sheet.personal?.medicoValora || sheet.reporte?.medicoAutoriza,
     'Sin médico asignado',
   );
 }
@@ -168,10 +178,12 @@ export function computeExecutiveReport(
   const completedCount = sheets.filter((s) => s.status === 'completado').length;
   const cancelledCount = sheets.filter((s) => s.status === 'cancelado').length;
   const draftCount = sheets.filter((s) => s.status === 'borrador').length;
-  const totalKm = sheets.reduce((acc, s) => acc + (Number(s.kmRecorridos) || 0), 0);
+  const totalKm = sheets.reduce((acc, s) => acc + safeKm(s.kmRecorridos), 0);
 
   const byTipoServicio = TIPO_SERVICIO_OPTIONS.map((tipo) => {
-    const count = sheets.filter((s) => s.tipoServicio.includes(tipo)).length;
+    const count = sheets.filter(
+      (s) => Array.isArray(s.tipoServicio) && s.tipoServicio.includes(tipo),
+    ).length;
     return {
       tipo,
       count,
@@ -180,36 +192,63 @@ export function computeExecutiveReport(
   });
 
   const byDelegacion = aggregateDimension(sheets, (s) => ({
-    label: cleanText(s.domicilio.delegacionMunicipio, 'Sin delegación / municipio'),
-    secondary: cleanText(s.domicilio.estado, ''),
+    label: cleanText(s.domicilio?.delegacionMunicipio, 'Sin delegación / municipio'),
+    secondary: cleanText(s.domicilio?.estado, ''),
   }));
 
   const byColonia = aggregateDimension(sheets, (s) => ({
-    label: cleanText(s.domicilio.colonia, 'Sin colonia registrada'),
-    secondary: cleanText(s.domicilio.delegacionMunicipio, 'Sin delegación / municipio'),
+    label: cleanText(s.domicilio?.colonia, 'Sin colonia registrada'),
+    secondary: cleanText(s.domicilio?.delegacionMunicipio, 'Sin delegación / municipio'),
   }));
 
-  const byPadecimiento = aggregateDimension(sheets, (s) => ({
-    label: cleanText(s.reporte.probableDx, 'Sin diagnóstico / padecimiento'),
-    secondary: s.tipoServicio.length > 0 ? s.tipoServicio.join(' · ') : 'Sin clasificar',
+  const byPadecimiento = aggregateDimension(sheets, (s) => {
+    const tipos =
+      Array.isArray(s.tipoServicio) && s.tipoServicio.length > 0
+        ? s.tipoServicio.join(' · ')
+        : 'Sin clasificar';
+    return {
+      label: cleanText(
+        s.reporte?.probableDx || s.reporte?.cie10,
+        'Sin diagnóstico / padecimiento',
+      ),
+      secondary: cleanText(s.reporte?.cie10, tipos),
+    };
+  });
+
+  const byCie10 = aggregateDimension(sheets, (s) => ({
+    label: cleanText(s.reporte?.cie10, 'Sin código CIE-10'),
+    secondary: cleanText(s.reporte?.probableDx, ''),
+  }));
+
+  const byCie9 = aggregateDimension(sheets, (s) => ({
+    label: cleanText(s.reporte?.cie9, 'Sin procedimiento CIE-9'),
+    secondary: cleanText(s.reporte?.probableDx, ''),
+  }));
+
+  const byDestino = aggregateDimension(sheets, (s) => ({
+    label: cleanText(
+      s.reporte?.destinoTraslado || s.reporte?.hospital,
+      'Sin hospital de destino',
+    ),
+    secondary: cleanText(s.personal?.baseAtiende, ''),
   }));
 
   const byBase = aggregateDimension(sheets, (s) => ({
-    label: cleanText(s.personal.baseAtiende, 'Sin base asignada'),
+    label: cleanText(s.personal?.baseAtiende, 'Sin base asignada'),
   }));
 
   const byTurno = aggregateDimension(sheets, (s) => ({
-    label: cleanText(s.personal.turno, 'Sin turno asignado'),
+    label: cleanText(s.personal?.turno, 'Sin turno asignado'),
   }));
 
   const byMedico = aggregateDimension(sheets, (s) => ({
     label: extractMedicoName(s, doctorScope),
-    secondary: cleanText(s.personal.baseAtiende, ''),
+    secondary: cleanText(s.personal?.baseAtiende, ''),
   }));
 
   const byAmbulancia = aggregateDimension(sheets, (s) => ({
     label: cleanText(s.ambulancia, 'Sin unidad asignada'),
-    secondary: cleanText(s.personal.baseAtiende, ''),
+    secondary: cleanText(s.personal?.baseAtiende, ''),
   }));
 
   const uniqueColonias = byColonia.filter(
@@ -241,6 +280,9 @@ export function computeExecutiveReport(
     byDelegacion,
     byColonia,
     byPadecimiento,
+    byCie10,
+    byCie9,
+    byDestino,
     byBase,
     byTurno,
     byMedico,
@@ -283,7 +325,7 @@ export function buildSankeyData(
   maxNodesPerColumn = 8,
 ): SankeyGraphData {
   const totalServices = sheets.length;
-  const totalKm = sheets.reduce((acc, s) => acc + (Number(s.kmRecorridos) || 0), 0);
+  const totalKm = sheets.reduce((acc, s) => acc + safeKm(s.kmRecorridos), 0);
 
   if (totalServices === 0) {
     return {
@@ -300,22 +342,22 @@ export function buildSankeyData(
 
   const getOriginLabel = (s: ServiceSheet): string => {
     if (originMode === 'colonia') {
-      return cleanText(s.domicilio.colonia, 'Sin colonia registrada');
+      return cleanText(s.domicilio?.colonia, 'Sin colonia registrada');
     }
     if (originMode === 'base') {
-      return cleanText(s.personal.baseAtiende, 'Sin base asignada');
+      return cleanText(s.personal?.baseAtiende, 'Sin base asignada');
     }
     return cleanText(
-      s.domicilio.delegacionMunicipio || s.domicilio.colonia,
+      s.domicilio?.delegacionMunicipio || s.domicilio?.colonia,
       'Sin delegación / municipio',
     );
   };
 
   const getMiddleLabel = (s: ServiceSheet): string =>
-    cleanText(s.reporte.hospital || s.personal.baseAtiende, 'Atención directa / Sin escala');
+    cleanText(s.reporte?.hospital || s.personal?.baseAtiende, 'Atención directa / Sin escala');
 
   const getDestLabel = (s: ServiceSheet): string =>
-    cleanText(s.reporte.destinoTraslado || s.reporte.hospital, 'Sin destino asignado');
+    cleanText(s.reporte?.destinoTraslado || s.reporte?.hospital, 'Sin destino asignado');
 
   const rawCol0: Record<string, { label: string; count: number }> = {};
   const rawCol1: Record<string, { label: string; count: number }> = {};
@@ -324,20 +366,20 @@ export function buildSankeyData(
   for (const s of sheets) {
     const l0 = getOriginLabel(s);
     const k0 = canonicalKey(l0);
-    rawCol0[k0] = { label: l0, count: (rawCol0[k0]?.count || 0) + 1 };
+    rawCol0[k0] = { label: rawCol0[k0]?.label || l0, count: (rawCol0[k0]?.count || 0) + 1 };
 
     if (depthMode === '3-level') {
       const l1 = getMiddleLabel(s);
       const k1 = canonicalKey(l1);
-      rawCol1[k1] = { label: l1, count: (rawCol1[k1]?.count || 0) + 1 };
+      rawCol1[k1] = { label: rawCol1[k1]?.label || l1, count: (rawCol1[k1]?.count || 0) + 1 };
 
       const l2 = getDestLabel(s);
       const k2 = canonicalKey(l2);
-      rawCol2[k2] = { label: l2, count: (rawCol2[k2]?.count || 0) + 1 };
+      rawCol2[k2] = { label: rawCol2[k2]?.label || l2, count: (rawCol2[k2]?.count || 0) + 1 };
     } else {
       const l1 = getDestLabel(s);
       const k1 = canonicalKey(l1);
-      rawCol1[k1] = { label: l1, count: (rawCol1[k1]?.count || 0) + 1 };
+      rawCol1[k1] = { label: rawCol1[k1]?.label || l1, count: (rawCol1[k1]?.count || 0) + 1 };
     }
   }
 
@@ -361,6 +403,7 @@ export function buildSankeyData(
       targetId: string;
       sourceLabel: string;
       targetLabel: string;
+      sourceColumn: number;
       value: number;
       totalKm: number;
     }
@@ -376,7 +419,7 @@ export function buildSankeyData(
   };
 
   const addLink = (
-    src: { id: string; label: string },
+    src: { id: string; label: string; column: number },
     tgt: { id: string; label: string },
     km: number,
   ) => {
@@ -387,6 +430,7 @@ export function buildSankeyData(
         targetId: tgt.id,
         sourceLabel: src.label,
         targetLabel: tgt.label,
+        sourceColumn: src.column,
         value: 0,
         totalKm: 0,
       };
@@ -396,7 +440,7 @@ export function buildSankeyData(
   };
 
   for (const s of sheets) {
-    const km = Number(s.kmRecorridos) || 0;
+    const km = safeKm(s.kmRecorridos);
     const label0 = mapCol0[canonicalKey(getOriginLabel(s))];
     const node0 = addNode(0, label0);
 
@@ -444,7 +488,7 @@ export function buildSankeyData(
 
   const columnTitles =
     depthMode === '3-level'
-      ? [originTitle, 'Escala / Hospital General o Base', 'Hospital de Destino']
+      ? [originTitle, 'Escala / Hospital o Base', 'Hospital de Destino']
       : [originTitle, 'Hospital de Destino'];
 
   return {
@@ -477,10 +521,14 @@ export function exportExecutiveReportCsv(
       summary.totalServices,
       'Completados',
       summary.completedCount,
+      'Borradores',
+      summary.draftCount,
       'Cancelados',
       summary.cancelledCount,
       'Km Totales',
       summary.totalKm,
+      'Promedio Km',
+      summary.avgKm.toFixed(1),
     ]
       .map(escapeCsv)
       .join(','),
@@ -524,17 +572,31 @@ export function exportExecutiveReportCsv(
 
   pushSection('POR DELEGACION Y/O MUNICIPIO', summary.byDelegacion, 'Estado');
   pushSection('POR COLONIA', summary.byColonia, 'Delegacion / Municipio');
-  pushSection('POR PADECIMIENTO', summary.byPadecimiento, 'Tipo de Servicio');
+  pushSection('POR PADECIMIENTO (PROBABLE DX)', summary.byPadecimiento, 'CIE-10 / Clasificación');
+  pushSection('POR CODIGO CIE-10', summary.byCie10, 'Probable Dx');
+  pushSection('POR PROCEDIMIENTO CIE-9', summary.byCie9, 'Probable Dx');
+  pushSection('POR HOSPITAL DE DESTINO', summary.byDestino, 'Base');
   pushSection('POR BASE', summary.byBase);
   pushSection('POR TURNO', summary.byTurno);
   pushSection('POR MEDICO', summary.byMedico, 'Base');
   pushSection('POR AMBULANCIA', summary.byAmbulancia, 'Base');
 
   rows.push('FLUJOS ORIGEN - DESTINO (SANKEY)');
-  rows.push(['Origen', 'Destino', 'Servicios', 'Porcentaje (%)', 'Km Totales'].map(escapeCsv).join(','));
+  rows.push(
+    ['Tramo', 'Origen', 'Destino', 'Servicios', 'Porcentaje (%)', 'Km Totales']
+      .map(escapeCsv)
+      .join(','),
+  );
   for (const link of sankey.links) {
+    const tramoLabel =
+      sankey.columnTitles.length === 3
+        ? link.sourceColumn === 0
+          ? 'Origen -> Escala'
+          : 'Escala -> Destino'
+        : 'Origen -> Destino';
     rows.push(
       [
+        tramoLabel,
         link.sourceLabel,
         link.targetLabel,
         link.value,

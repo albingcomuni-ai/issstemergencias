@@ -85,6 +85,8 @@
         "cargo": { "type": "string", "maxLength": 80 },
         "tel": { "type": "string", "maxLength": 30 },
         "probableDx": { "type": "string", "maxLength": 250 },
+        "cie10": { "type": "string", "maxLength": 140 },
+        "cie9": { "type": "string", "maxLength": 140 },
         "ta": { "type": "string", "maxLength": 24 },
         "fc": { "type": "string", "maxLength": 24 },
         "temp": { "type": "string", "maxLength": 24 },
@@ -247,7 +249,7 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_-]+$"
         },
-        "folio": { "type": "string", "maxLength": 40 },
+        "folio": { "type": "string", "maxLength": 120 },
         "fecha": { "type": "string", "maxLength": 20 },
         "hora": { "type": "string", "maxLength": 20 },
         "status": {

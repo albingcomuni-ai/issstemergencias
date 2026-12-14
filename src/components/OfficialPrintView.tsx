@@ -1,512 +1,540 @@
-import React from 'react';
-import { ArrowLeft, Printer } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, Check, FileDown, Loader2, Printer } from 'lucide-react';
+import { downloadServiceSheetPdf } from '../lib/pdfExport';
 import { ServiceSheetDraft, TIPO_SERVICIO_OPTIONS } from '../types/serviceSheet';
-import { IsssteInstitutionalMark, IssstemergenciasEmblem } from './InstitutionalMarks';
+import { AmbulanceThumbnail, IsssteInstitutionalMark, IssstemergenciasEmblem } from './InstitutionalMarks';
+import { OxygenThermometer } from './OxygenThermometer';
 
 interface OfficialPrintViewProps {
   sheet: ServiceSheetDraft;
   onBack: () => void;
 }
 
-function PrintCheck({ checked }: { checked: boolean }) {
-  return (
-    <span className="inline-flex items-center justify-center w-4 h-4 border border-slate-800 text-[11px] font-bold leading-none bg-white">
-      {checked ? '✓' : ''}
-    </span>
-  );
-}
-
-function PrintBox({
+function DataCell({
+  label,
   value,
   className = '',
   mono = false,
+  valueClassName = '',
 }: {
+  label: string;
   value?: string | number | null;
   className?: string;
   mono?: boolean;
+  valueClassName?: string;
+}) {
+  const hasValue = value !== undefined && value !== null && String(value).trim() !== '';
+  return (
+    <div className={`px-2.5 py-1.5 print:px-2 print:py-1 min-w-0 ${className}`}>
+      <div className="text-[9.5px] print:text-[8.5px] font-medium text-slate-500 leading-tight mb-0.5 truncate">
+        {label}
+      </div>
+      <div
+        className={`text-[11px] print:text-[10px] leading-snug break-words ${
+          hasValue ? 'font-medium text-slate-900' : 'text-slate-300'
+        } ${mono ? 'font-mono tabular-nums' : ''} ${valueClassName}`}
+      >
+        {hasValue ? String(value) : '—'}
+      </div>
+    </div>
+  );
+}
+
+function CheckIndicator({
+  label,
+  checked,
+}: {
+  label: string;
+  checked: boolean;
 }) {
   return (
-    <span
-      className={`inline-block border border-slate-700 px-1.5 py-0.5 min-h-[20px] text-[11px] leading-tight bg-white text-slate-900 ${
-        mono ? 'font-mono tabular-nums' : ''
-      } ${className}`}
-    >
-      {value !== undefined && value !== null && String(value) !== '' ? String(value) : '\u00A0'}
+    <span className="inline-flex items-center gap-1.5 text-[10.5px]">
+      <span
+        className={`inline-flex items-center justify-center w-3.5 h-3.5 rounded-[3px] border transition-colors ${
+          checked
+            ? 'bg-teal-900 border-teal-900 text-white'
+            : 'bg-white border-slate-300 text-transparent'
+        }`}
+      >
+        <Check className="w-2.5 h-2.5 stroke-[3]" />
+      </span>
+      <span className={checked ? 'font-semibold text-slate-900' : 'text-slate-500'}>
+        {label}
+      </span>
     </span>
   );
 }
 
-function SheetHeader() {
+function SectionHeading({
+  index,
+  title,
+  subtitle,
+}: {
+  index: string;
+  title: string;
+  subtitle?: string;
+}) {
   return (
-    <div className="flex items-center justify-between border-b border-slate-300 pb-2 mb-2.5">
-      <IsssteInstitutionalMark />
-      <div className="text-center">
-        <div className="text-[13px] font-bold tracking-wide text-slate-900">ISSSTEMERGENCIAS</div>
-        <div className="text-[13px] font-bold tracking-wide text-slate-900">HOJA DE SERVICIO</div>
-      </div>
-      <IssstemergenciasEmblem className="h-14 w-14 shrink-0" />
+    <div className="flex items-baseline justify-between gap-3 mb-1">
+      <h2 className="text-[11px] font-semibold text-slate-900 tracking-tight">
+        <span className="font-mono text-teal-800 mr-1.5">{index}.</span>
+        {title}
+      </h2>
+      {subtitle && (
+        <span className="text-[9.5px] text-slate-500 whitespace-nowrap">{subtitle}</span>
+      )}
     </div>
+  );
+}
+
+function SheetHeader({ pageNumber }: { pageNumber: 1 | 2 }) {
+  return (
+    <header className="pb-2.5 mb-2.5 print:pb-1.5 print:mb-1.5 border-b-2 border-teal-900">
+      <div className="grid grid-cols-12 items-center gap-3">
+        <div className="col-span-4 flex items-center justify-start">
+          <IsssteInstitutionalMark className="h-11 print:h-9 w-auto" />
+        </div>
+        <div className="col-span-4 text-center">
+          <div className="text-[14px] print:text-[13px] font-bold tracking-tight text-slate-900 leading-tight">
+            ISSSTEMERGENCIAS
+          </div>
+          <div className="text-[10.5px] print:text-[9.5px] font-medium text-teal-900 mt-0.5">
+            Hoja Oficial de Servicio
+          </div>
+          <div className="text-[9px] text-slate-500 mt-0.5 font-mono tabular-nums">
+            Página {pageNumber} de 2
+          </div>
+        </div>
+        <div className="col-span-4 flex items-center justify-end">
+          <IssstemergenciasEmblem className="h-12 w-12 print:h-10 print:w-10 shrink-0" />
+        </div>
+      </div>
+    </header>
   );
 }
 
 function SheetFooter() {
   return (
-    <footer className="mt-2 pt-1.5 border-t border-slate-300 text-[8.5px] text-slate-700 leading-snug">
+    <footer className="mt-2.5 pt-2 print:mt-1.5 print:pt-1.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[8.5px] print:text-[8px] text-slate-500 leading-snug">
       <div>
-        Av. San Fernando N° 15, Colonia Toriello Guerra, Tlalpan, Cp.14050, México, D.F.{' '}
-        <span className="font-semibold">Teléfonos: Red Radio 26079</span> &nbsp; 55-28-13-72 &nbsp;
-        55-28-13-82 &nbsp; 55-28-13-90
+        Av. San Fernando N° 15, Col. Toriello Guerra, Tlalpan, C.P. 14050, Ciudad de México
       </div>
-      <div className="font-semibold">
-        Norte 16557 &nbsp; Oriente 16845 &nbsp;
-        <span className="font-normal">
-          55-28-14-01 &nbsp; 55-28-24-04 &nbsp; Fax 55-28-24-21 &nbsp; 55-28-13-98
-        </span>
+      <div className="font-mono tabular-nums text-slate-600">
+        Red Radio: 26079 · Nte: 16557 · Ote: 16845 · Tel: 55-28-13-72 / 55-28-13-82 / 55-28-13-90 / 55-28-14-01 · Fax: 55-28-24-21
       </div>
     </footer>
   );
 }
 
-function TankBar({ level }: { level: string }) {
-  const filledCount =
-    level === '100%' || level === 'Lleno'
-      ? 4
-      : level === '75%' || level === '3/4'
-        ? 3
-        : level === '50%' || level === '1/2'
-          ? 2
-          : level === '25%' || level === '1/4'
-            ? 1
-            : 0;
-  return (
-    <span className="inline-flex items-center gap-0.5 ml-1">
-      {[1, 2, 3, 4].map((seg) => (
-        <span
-          key={seg}
-          className={`inline-block w-3 h-3 border border-slate-700 ${
-            seg <= filledCount ? 'bg-sky-300' : 'bg-white'
-          }`}
-        />
-      ))}
-    </span>
-  );
-}
-
 export const OfficialPrintView: React.FC<OfficialPrintViewProps> = ({ sheet, onBack }) => {
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
+    setPdfError(null);
+    try {
+      await downloadServiceSheetPdf(sheet);
+    } catch (err) {
+      setPdfError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo generar el archivo PDF. Intenta de nuevo.',
+      );
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const statusLabel =
+    sheet.status === 'completado'
+      ? 'Completado'
+      : sheet.status === 'cancelado'
+        ? 'Cancelado'
+        : 'Borrador';
+
+  const statusTextColor =
+    sheet.status === 'completado'
+      ? 'text-emerald-700'
+      : sheet.status === 'cancelado'
+        ? 'text-red-700'
+        : 'text-amber-700';
+
   return (
     <div className="space-y-6">
-      <div className="no-print flex flex-wrap items-center justify-between gap-4 bg-white border border-slate-200 rounded-lg px-5 py-3.5">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Volver</span>
-          </button>
-          <div className="text-sm text-slate-600">
-            Vista oficial de 2 páginas · Folio{' '}
-            <span className="font-mono font-semibold text-slate-900">
-              {sheet.folio || 'Sin folio'}
-            </span>
+      {/* Barra de acciones en pantalla */}
+      <div className="no-print bg-white border border-slate-200 rounded-xl px-5 py-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-4 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Volver</span>
+            </button>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 min-w-0">
+              <span className="font-medium text-slate-700">Vista Oficial · 2 Páginas Carta</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums font-semibold text-slate-900 truncate max-w-[360px]">
+                {sheet.folio || 'Sin folio'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className={`font-semibold ${statusTextColor}`}>{statusLabel}</span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 bg-white rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Imprimir</span>
+            </button>
+            <button
+              type="button"
+              disabled={downloadingPdf}
+              onClick={handleDownloadPdf}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-teal-900 rounded-md hover:bg-teal-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {downloadingPdf ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileDown className="w-4 h-4" />
+              )}
+              <span>{downloadingPdf ? 'Generando PDF...' : 'Guardar PDF'}</span>
+            </button>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-teal-900 rounded-md hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Printer className="w-4 h-4" />
-          <span>Imprimir / Guardar PDF</span>
-        </button>
+        {pdfError && (
+          <div className="px-3 py-2 text-xs text-red-800 bg-red-50 border border-red-200 rounded-md">
+            {pdfError}
+          </div>
+        )}
       </div>
 
-      <div className="print-only-container max-w-[850px] mx-auto space-y-8">
-        {/* PÁGINA 1 */}
-        <section className="print-page bg-white border border-slate-300 p-6 text-slate-900">
-          <SheetHeader />
+      {/* Hojas Carta de Impresión */}
+      <div className="print-only-container max-w-[860px] mx-auto space-y-8">
+        {/* ==================== PÁGINA 1 ==================== */}
+        <section className="print-page bg-white border border-slate-200 rounded-xl shadow-xs p-6 text-slate-900">
+          <SheetHeader pageNumber={1} />
 
-          {/* Encabezado Fecha / Hora / Folio / Tipo de Servicio */}
-          <div className="border border-slate-800 p-2 mb-2.5 space-y-2 text-[11px]">
-            <div className="grid grid-cols-12 gap-2 items-center">
-              <div className="col-span-4 flex items-center gap-1.5">
-                <span className="font-medium shrink-0">Fecha</span>
-                <PrintBox value={sheet.fecha} className="w-full" mono />
+          {/* Banda Superior: Folio, Fecha, Hora, Estado y Tipo de Servicio */}
+          <div className="border border-slate-300 rounded-md overflow-hidden mb-2.5 print:mb-1.5">
+            <div className="grid grid-cols-12 divide-x divide-slate-200 bg-slate-50/70">
+              <div className="col-span-6 px-2.5 py-1.5 print:px-2 print:py-1 min-w-0">
+                <div className="text-[9.5px] print:text-[8.5px] font-medium text-slate-500 leading-tight mb-0.5">
+                  Folio de Servicio
+                </div>
+                <div className="text-[11px] print:text-[10px] font-mono tabular-nums font-bold text-red-700 break-words leading-snug">
+                  {sheet.folio || 'Sin folio asignado'}
+                </div>
               </div>
-              <div className="col-span-4 flex items-center gap-1.5">
-                <span className="font-medium shrink-0">Hora</span>
-                <PrintBox value={sheet.hora} className="w-full" mono />
-              </div>
-              <div className="col-span-4 flex items-center gap-1.5">
-                <span className="font-medium shrink-0">Folio</span>
-                <span className="inline-block border-2 border-red-600 px-1.5 py-0.5 min-h-[22px] w-full text-[11px] font-mono font-semibold text-red-700 bg-white">
-                  {sheet.folio || '\u00A0'}
-                </span>
+              <DataCell label="Fecha" value={sheet.fecha} mono className="col-span-2" />
+              <DataCell label="Hora" value={sheet.hora} mono className="col-span-2" />
+              <div className="col-span-2 px-2.5 py-1.5 print:px-2 print:py-1 min-w-0">
+                <div className="text-[9.5px] print:text-[8.5px] font-medium text-slate-500 leading-tight mb-0.5">
+                  Estado
+                </div>
+                <div className={`text-[11px] print:text-[10px] font-semibold leading-snug ${statusTextColor}`}>
+                  {statusLabel}
+                </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-              <span className="font-bold">Tipo de Servicio:</span>
-              {TIPO_SERVICIO_OPTIONS.map((tipo) => (
-                <span key={tipo} className="inline-flex items-center gap-1.5">
-                  <span>{tipo}</span>
-                  <PrintCheck checked={sheet.tipoServicio.includes(tipo)} />
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {/* Paciente */}
-          <div className="mb-2.5">
-            <div className="text-[11px] font-bold mb-0.5">Paciente</div>
-            <div className="border border-slate-800 p-2 space-y-1.5 text-[11px]">
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-7 flex items-center gap-1.5">
-                  <span className="shrink-0">Nombre</span>
-                  <PrintBox value={sheet.pacienteNombre} className="w-full" />
-                </div>
-                <div className="col-span-2 flex items-center gap-1">
-                  <span className="shrink-0">Edad</span>
-                  <PrintBox value={sheet.paciente.edad} className="w-full" mono />
-                </div>
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Sexo</span>
-                  <PrintBox value={sheet.paciente.sexo} className="w-full" />
-                </div>
-              </div>
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Tel_Casa</span>
-                  <PrintBox value={sheet.paciente.telCasa} className="w-full" mono />
-                </div>
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Tel_Cel</span>
-                  <PrintBox value={sheet.paciente.telCel} className="w-full" mono />
-                </div>
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">Unidad de Medicina Familiar</span>
-                  <PrintBox value={sheet.paciente.umf} className="w-full" />
-                </div>
+            <div className="border-t border-slate-200 px-2.5 py-1.5 print:px-2 print:py-1 flex flex-wrap items-center justify-between gap-2 bg-white">
+              <span className="text-[10px] print:text-[9px] font-semibold text-slate-600">
+                Tipo de Servicio
+              </span>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                {TIPO_SERVICIO_OPTIONS.map((tipo) => (
+                  <CheckIndicator
+                    key={tipo}
+                    label={tipo}
+                    checked={sheet.tipoServicio.includes(tipo)}
+                  />
+                ))}
               </div>
             </div>
           </div>
 
-          {/* Domicilio */}
-          <div className="mb-2.5">
-            <div className="text-[11px] font-bold mb-0.5">Domicilio</div>
-            <div className="border border-slate-800 p-2 space-y-1.5 text-[11px]">
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">Calle</span>
-                  <PrintBox value={sheet.domicilio.calle} className="w-full" />
-                </div>
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">Colonia</span>
-                  <PrintBox value={sheet.domicilio.colonia} className="w-full" />
-                </div>
+          {/* 01. Paciente */}
+          <div className="mb-2.5 print:mb-1.5">
+            <SectionHeading index="01" title="Datos del Paciente" />
+            <div className="border border-slate-300 rounded-md overflow-hidden divide-y divide-slate-200">
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell
+                  label="Nombre completo"
+                  value={sheet.pacienteNombre}
+                  className="col-span-7"
+                  valueClassName="font-semibold"
+                />
+                <DataCell label="Edad" value={sheet.paciente.edad} mono className="col-span-2" />
+                <DataCell label="Sexo" value={sheet.paciente.sexo} className="col-span-3" />
               </div>
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-4 flex items-center gap-1">
-                  <span className="shrink-0">Entre</span>
-                  <PrintBox value={sheet.domicilio.entre} className="w-full" />
-                </div>
-                <div className="col-span-4 flex items-center gap-1">
-                  <span className="shrink-0">Y</span>
-                  <PrintBox value={sheet.domicilio.y} className="w-full" />
-                </div>
-                <div className="col-span-4 flex items-center gap-1">
-                  <span className="shrink-0">Referencia</span>
-                  <PrintBox value={sheet.domicilio.referencia} className="w-full" />
-                </div>
-              </div>
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-7 flex items-center gap-1">
-                  <span className="shrink-0">Delegación y/o municipio</span>
-                  <PrintBox value={sheet.domicilio.delegacionMunicipio} className="w-full" />
-                </div>
-                <div className="col-span-5 flex items-center gap-1">
-                  <span className="shrink-0">Código postal</span>
-                  <PrintBox value={sheet.domicilio.codigoPostal} className="w-full" mono />
-                </div>
-              </div>
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-5 flex items-center gap-1">
-                  <span className="shrink-0">Ciudad</span>
-                  <PrintBox value={sheet.domicilio.ciudad} className="w-full" />
-                </div>
-                <div className="col-span-7 flex items-center gap-1">
-                  <span className="shrink-0">Estado</span>
-                  <PrintBox value={sheet.domicilio.estado} className="w-full" />
-                </div>
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell label="Teléfono de casa" value={sheet.paciente.telCasa} mono className="col-span-3" />
+                <DataCell label="Teléfono celular" value={sheet.paciente.telCel} mono className="col-span-3" />
+                <DataCell
+                  label="Unidad de Medicina Familiar (UMF)"
+                  value={sheet.paciente.umf}
+                  className="col-span-6"
+                />
               </div>
             </div>
           </div>
 
-          {/* Reporte */}
-          <div className="mb-2.5">
-            <div className="text-[11px] font-bold mb-0.5">Reporte</div>
-            <div className="border border-slate-800 p-2 space-y-1.5 text-[11px]">
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-7 flex items-center gap-1">
-                  <span className="shrink-0">Solicita</span>
-                  <PrintBox value={sheet.reporte.solicita} className="w-full" />
-                </div>
-                <div className="col-span-5 flex items-center gap-1">
-                  <span className="shrink-0">Parentesco</span>
-                  <PrintBox value={sheet.reporte.parentesco} className="w-full" />
-                </div>
+          {/* 02. Domicilio */}
+          <div className="mb-2.5 print:mb-1.5">
+            <SectionHeading index="02" title="Domicilio del Servicio" />
+            <div className="border border-slate-300 rounded-md overflow-hidden divide-y divide-slate-200">
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell label="Calle y número" value={sheet.domicilio.calle} className="col-span-6" />
+                <DataCell label="Colonia" value={sheet.domicilio.colonia} className="col-span-6" />
               </div>
-
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-5 flex items-center gap-1">
-                  <span className="shrink-0">Hospital</span>
-                  <PrintBox value={sheet.reporte.hospital} className="w-full" />
-                </div>
-                <div className="col-span-4 flex items-center gap-1">
-                  <span className="shrink-0">Cargo</span>
-                  <PrintBox value={sheet.reporte.cargo} className="w-full" />
-                </div>
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Tel</span>
-                  <PrintBox value={sheet.reporte.tel} className="w-full" mono />
-                </div>
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell label="Entre calle" value={sheet.domicilio.entre} className="col-span-4" />
+                <DataCell label="Y calle" value={sheet.domicilio.y} className="col-span-4" />
+                <DataCell label="Referencia" value={sheet.domicilio.referencia} className="col-span-4" />
               </div>
-
-              <div className="flex items-center gap-1.5">
-                <span className="shrink-0">Probable Dx</span>
-                <PrintBox value={sheet.reporte.probableDx} className="w-full" />
-              </div>
-
-              <div className="grid grid-cols-12 gap-1.5 items-center">
-                <span className="col-span-2 font-medium">Signos vitales</span>
-                <div className="col-span-2 flex items-center gap-1">
-                  <span>T/A</span>
-                  <PrintBox value={sheet.reporte.ta} className="w-full" mono />
-                </div>
-                <div className="col-span-2 flex items-center gap-1">
-                  <span>F/C</span>
-                  <PrintBox value={sheet.reporte.fc} className="w-full" mono />
-                </div>
-                <div className="col-span-2 flex items-center gap-1">
-                  <span>T°C</span>
-                  <PrintBox value={sheet.reporte.temp} className="w-full" mono />
-                </div>
-                <div className="col-span-2 flex items-center gap-1">
-                  <span>F/R</span>
-                  <PrintBox value={sheet.reporte.fr} className="w-full" mono />
-                </div>
-                <div className="col-span-2 flex items-center gap-1">
-                  <span>Glucosa</span>
-                  <PrintBox value={sheet.reporte.glucosa} className="w-full" mono />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">Estado del paciente</span>
-                  <PrintBox value={sheet.reporte.estadoPaciente} className="w-full" />
-                </div>
-                <div className="col-span-2 flex items-center gap-1">
-                  <span>Intubado</span>
-                  <PrintCheck checked={sheet.reporte.intubado} />
-                </div>
-                <div className="col-span-2 flex items-center gap-1">
-                  <span>Aminas</span>
-                  <PrintCheck checked={sheet.reporte.aminas} />
-                </div>
-                <div className="col-span-2 flex items-center gap-1">
-                  <span>SpO2</span>
-                  <PrintBox value={sheet.reporte.spo2} className="w-full" mono />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">Médico que autoriza</span>
-                  <PrintBox value={sheet.reporte.medicoAutoriza} className="w-full" />
-                </div>
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">Cargo Del</span>
-                  <PrintBox value={sheet.reporte.cargoAutoriza} className="w-full" />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">Médico que recibe</span>
-                  <PrintBox value={sheet.reporte.medicoRecibe} className="w-full" />
-                </div>
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">Área</span>
-                  <PrintBox value={sheet.reporte.area} className="w-full" />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-5 flex items-center gap-1">
-                  <span className="shrink-0">N° de responsiva médica</span>
-                  <PrintBox value={sheet.reporte.numResponsiva} className="w-full" mono />
-                </div>
-                <div className="col-span-7 flex items-center gap-1">
-                  <span className="shrink-0">Nombre del Médico</span>
-                  <PrintBox value={sheet.reporte.nombreMedico} className="w-full" />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-9 flex items-center gap-1">
-                  <span className="shrink-0">Destino del traslado</span>
-                  <PrintBox value={sheet.reporte.destinoTraslado} className="w-full" />
-                </div>
-                <div className="col-span-3 flex items-center justify-end gap-1.5">
-                  <span className="shrink-0">Tiene liberación del MP</span>
-                  <PrintCheck checked={sheet.reporte.liberacionMp} />
-                </div>
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell
+                  label="Alcaldía o Municipio"
+                  value={sheet.domicilio.delegacionMunicipio}
+                  className="col-span-4"
+                />
+                <DataCell
+                  label="Código Postal"
+                  value={sheet.domicilio.codigoPostal}
+                  mono
+                  className="col-span-2"
+                />
+                <DataCell label="Ciudad" value={sheet.domicilio.ciudad} className="col-span-3" />
+                <DataCell label="Estado" value={sheet.domicilio.estado} className="col-span-3" />
               </div>
             </div>
           </div>
 
-          {/* Personal */}
-          <div className="mb-2.5">
-            <div className="text-[11px] font-bold mb-0.5">Personal</div>
-            <div className="border border-slate-800 p-2 space-y-1.5 text-[11px]">
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">Operador</span>
-                  <PrintBox value={sheet.personal.operador} className="w-full" />
-                </div>
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">Médico</span>
-                  <PrintBox value={sheet.personal.medico} className="w-full" />
-                </div>
-              </div>
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">Paramédico</span>
-                  <PrintBox value={sheet.personal.paramedico} className="w-full" />
-                </div>
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">Enfermero</span>
-                  <PrintBox value={sheet.personal.enfermero} className="w-full" />
-                </div>
-              </div>
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-4 flex items-center gap-1">
-                  <span className="shrink-0">Base que atiende</span>
-                  <PrintBox value={sheet.personal.baseAtiende} className="w-full" />
-                </div>
-                <div className="col-span-4 flex items-center gap-1">
-                  <span className="shrink-0">Turno</span>
-                  <PrintBox value={sheet.personal.turno} className="w-full" />
-                </div>
-                <div className="col-span-4 flex items-center gap-1">
-                  <span className="shrink-0">OTRO</span>
-                  <PrintBox value={sheet.personal.otro} className="w-full" />
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="shrink-0">Radio operador</span>
-                <PrintBox value={sheet.personal.radioOperador} className="w-full" />
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="shrink-0">Médico que valora</span>
-                <PrintBox value={sheet.personal.medicoValora} className="w-full" />
+          {/* 03. Reporte Clínico y Traslado */}
+          <div className="mb-2.5 print:mb-1.5">
+            <SectionHeading index="03" title="Reporte Clínico y Regulación Médica" />
+            <div className="border border-slate-300 rounded-md overflow-hidden divide-y divide-slate-200">
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell label="Solicita" value={sheet.reporte.solicita} className="col-span-4" />
+                <DataCell label="Parentesco" value={sheet.reporte.parentesco} className="col-span-3" />
+                <DataCell label="Cargo" value={sheet.reporte.cargo} className="col-span-3" />
+                <DataCell label="Teléfono" value={sheet.reporte.tel} mono className="col-span-2" />
               </div>
 
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Ambulancia</span>
-                  <PrintBox value={sheet.ambulancia} className="w-full" mono />
-                </div>
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Km de salida</span>
-                  <PrintBox value={sheet.unidad.kmSalida} className="w-full" mono />
-                </div>
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Km de llegada</span>
-                  <PrintBox value={sheet.unidad.kmLlegada} className="w-full" mono />
-                </div>
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Km recorridos</span>
-                  <PrintBox value={sheet.kmRecorridos} className="w-full" mono />
-                </div>
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell
+                  label="Hospital de origen / referencia"
+                  value={sheet.reporte.hospital}
+                  className="col-span-6"
+                />
+                <DataCell
+                  label="Hospital de destino del traslado"
+                  value={sheet.reporte.destinoTraslado}
+                  className="col-span-6"
+                  valueClassName="font-semibold"
+                />
               </div>
 
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Llamada a la base</span>
-                  <PrintBox value={sheet.unidad.llamadaBase} className="w-full" mono />
-                </div>
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Cubriendo</span>
-                  <PrintBox value={sheet.unidad.cubriendo} className="w-full" />
-                </div>
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Escena</span>
-                  <PrintBox value={sheet.unidad.escena} className="w-full" mono />
-                </div>
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Traslado</span>
-                  <PrintBox value={sheet.unidad.traslado} className="w-full" mono />
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell
+                  label="Probable diagnóstico"
+                  value={sheet.reporte.probableDx}
+                  className="col-span-12"
+                />
+              </div>
+
+              <div className="grid grid-cols-12 divide-x divide-slate-200 bg-slate-50/40">
+                <DataCell
+                  label="Clasificación CIE-10"
+                  value={sheet.reporte.cie10}
+                  mono
+                  className="col-span-6"
+                />
+                <DataCell
+                  label="Procedimiento CIE-9"
+                  value={sheet.reporte.cie9}
+                  mono
+                  className="col-span-6"
+                />
+              </div>
+
+              {/* Tira de signos vitales */}
+              <div className="grid grid-cols-12 divide-x divide-slate-200 bg-slate-50/70">
+                <DataCell label="T/A" value={sheet.reporte.ta} mono className="col-span-2" />
+                <DataCell label="F/C" value={sheet.reporte.fc} mono className="col-span-2" />
+                <DataCell label="Temp °C" value={sheet.reporte.temp} mono className="col-span-2" />
+                <DataCell label="F/R" value={sheet.reporte.fr} mono className="col-span-2" />
+                <DataCell label="Glucosa" value={sheet.reporte.glucosa} mono className="col-span-2" />
+                <DataCell label="SpO2" value={sheet.reporte.spo2} mono className="col-span-2" />
+              </div>
+
+              <div className="grid grid-cols-12 divide-x divide-slate-200 items-center">
+                <DataCell
+                  label="Estado del paciente"
+                  value={sheet.reporte.estadoPaciente}
+                  className="col-span-6"
+                />
+                <div className="col-span-6 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <CheckIndicator label="Intubado" checked={sheet.reporte.intubado} />
+                  <CheckIndicator label="Aminas" checked={sheet.reporte.aminas} />
+                  <CheckIndicator label="Liberación del MP" checked={sheet.reporte.liberacionMp} />
                 </div>
               </div>
 
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Hospital</span>
-                  <PrintBox value={sheet.unidad.hospital} className="w-full" mono />
-                </div>
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Disponibilidad</span>
-                  <PrintBox value={sheet.unidad.disponibilidad} className="w-full" mono />
-                </div>
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Llegada a la base</span>
-                  <PrintBox value={sheet.unidad.llegadaBase} className="w-full" mono />
-                </div>
-                <div className="col-span-3 flex items-center gap-1">
-                  <span className="shrink-0">Nivel de combustible</span>
-                  <PrintBox value={sheet.unidad.nivelCombustible} className="w-full" />
-                </div>
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell label="Médico que autoriza" value={sheet.reporte.medicoAutoriza} className="col-span-4" />
+                <DataCell label="Cargo de quien autoriza" value={sheet.reporte.cargoAutoriza} className="col-span-3" />
+                <DataCell label="Médico que recibe" value={sheet.reporte.medicoRecibe} className="col-span-3" />
+                <DataCell label="Área" value={sheet.reporte.area} className="col-span-2" />
               </div>
 
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">O2 Fijo</span>
-                  <PrintBox value={sheet.unidad.o2Fijo} className="w-full" mono />
-                  <TankBar level={sheet.unidad.o2FijoNivel} />
-                </div>
-                <div className="col-span-6 flex items-center gap-1">
-                  <span className="shrink-0">O2 Portátil</span>
-                  <PrintBox value={sheet.unidad.o2Portatil} className="w-full" mono />
-                  <TankBar level={sheet.unidad.o2PortatilNivel} />
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <span className="shrink-0">Condiciones de la unidad</span>
-                <PrintBox value={sheet.unidad.condiciones} className="w-full" />
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell
+                  label="N° de responsiva médica"
+                  value={sheet.reporte.numResponsiva}
+                  mono
+                  className="col-span-4"
+                />
+                <DataCell
+                  label="Nombre del médico responsable"
+                  value={sheet.reporte.nombreMedico}
+                  className="col-span-8"
+                />
               </div>
             </div>
           </div>
 
-          {/* Cancelado / Camilla / Observaciones */}
-          <div className="border border-slate-800 p-2 space-y-1.5 text-[11px]">
-            <div className="grid grid-cols-12 gap-2 items-center">
-              <div className="col-span-9 flex items-center gap-1">
-                <span className="shrink-0">Cancelado por</span>
-                <PrintBox value={sheet.cierre.canceladoPor} className="w-full" />
+          {/* 04. Tripulación y Control de Unidad */}
+          <div className="mb-2.5 print:mb-1.5">
+            <SectionHeading index="04" title="Tripulación, Base y Control de Unidad" />
+            <div className="border border-slate-300 rounded-md overflow-hidden divide-y divide-slate-200">
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell label="Operador" value={sheet.personal.operador} className="col-span-3" />
+                <DataCell label="Médico" value={sheet.personal.medico} className="col-span-3" />
+                <DataCell label="Paramédico" value={sheet.personal.paramedico} className="col-span-3" />
+                <DataCell label="Enfermero" value={sheet.personal.enfermero} className="col-span-3" />
               </div>
-              <div className="col-span-3 flex items-center justify-end gap-1.5">
-                <span className="shrink-0">Se quedó camilla</span>
-                <PrintCheck checked={sheet.cierre.seQuedoCamilla} />
+
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell
+                  label="Base que atiende"
+                  value={sheet.personal.baseAtiende}
+                  className="col-span-3"
+                  valueClassName="font-semibold"
+                />
+                <DataCell label="Turno" value={sheet.personal.turno} className="col-span-2" />
+                <DataCell label="Radio operador" value={sheet.personal.radioOperador} className="col-span-3" />
+                <DataCell label="Médico que valora" value={sheet.personal.medicoValora} className="col-span-2" />
+                <DataCell label="Otro" value={sheet.personal.otro} className="col-span-2" />
+              </div>
+
+              {/* Odómetro */}
+              <div className="grid grid-cols-12 divide-x divide-slate-200 bg-slate-50/60 items-center">
+                <div className="col-span-3 px-2.5 py-1.5 print:px-2 print:py-1 flex items-center justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <div className="text-[9.5px] print:text-[8.5px] font-medium text-slate-500 leading-tight mb-0.5 truncate">
+                      Ambulancia
+                    </div>
+                    <div
+                      className={`text-[11px] print:text-[10px] font-mono tabular-nums leading-snug truncate ${
+                        sheet.ambulancia ? 'font-semibold text-slate-900' : 'text-slate-300'
+                      }`}
+                    >
+                      {sheet.ambulancia || '—'}
+                    </div>
+                  </div>
+                  <AmbulanceThumbnail className="h-7 w-10 print:h-6 print:w-9" />
+                </div>
+                <DataCell label="Km salida" value={sheet.unidad.kmSalida} mono className="col-span-3" />
+                <DataCell label="Km llegada" value={sheet.unidad.kmLlegada} mono className="col-span-3" />
+                <DataCell
+                  label="Km recorridos"
+                  value={`${sheet.kmRecorridos} km`}
+                  mono
+                  className="col-span-3"
+                  valueClassName="font-semibold text-teal-900"
+                />
+              </div>
+
+              {/* Cronometría */}
+              <div className="grid grid-cols-12 divide-x divide-slate-200">
+                <DataCell label="Llamada base" value={sheet.unidad.llamadaBase} mono className="col-span-2" />
+                <DataCell label="Cubriendo" value={sheet.unidad.cubriendo} className="col-span-2" />
+                <DataCell label="Escena" value={sheet.unidad.escena} mono className="col-span-2" />
+                <DataCell label="Traslado" value={sheet.unidad.traslado} mono className="col-span-2" />
+                <DataCell label="Hospital" value={sheet.unidad.hospital} mono className="col-span-2" />
+                <DataCell label="Disponibilidad" value={sheet.unidad.disponibilidad} mono className="col-span-2" />
+              </div>
+
+              {/* Cierre de unidad, combustible y oxígeno */}
+              <div className="grid grid-cols-12 divide-x divide-slate-200 items-center">
+                <DataCell label="Llegada base" value={sheet.unidad.llegadaBase} mono className="col-span-2" />
+                <DataCell label="Combustible" value={sheet.unidad.nivelCombustible} className="col-span-2" />
+                <div className="col-span-4 px-2.5 py-1.5 print:px-2 print:py-1 flex items-center justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <div className="text-[9.5px] print:text-[8.5px] font-medium text-slate-500 leading-tight mb-0.5">
+                      O2 Fijo
+                    </div>
+                    <div className="text-[11px] print:text-[10px] font-mono tabular-nums font-medium text-slate-900 truncate">
+                      {sheet.unidad.o2Fijo || '—'}
+                    </div>
+                  </div>
+                  <OxygenThermometer level={sheet.unidad.o2FijoNivel} showTankImage tankVariant="fixed" />
+                </div>
+                <div className="col-span-4 px-2.5 py-1.5 print:px-2 print:py-1 flex items-center justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <div className="text-[9.5px] print:text-[8.5px] font-medium text-slate-500 leading-tight mb-0.5">
+                      O2 Portátil
+                    </div>
+                    <div className="text-[11px] print:text-[10px] font-mono tabular-nums font-medium text-slate-900 truncate">
+                      {sheet.unidad.o2Portatil || '—'}
+                    </div>
+                  </div>
+                  <OxygenThermometer level={sheet.unidad.o2PortatilNivel} showTankImage tankVariant="portable" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12">
+                <DataCell
+                  label="Condiciones de la unidad"
+                  value={sheet.unidad.condiciones}
+                  className="col-span-12"
+                />
               </div>
             </div>
-            <div className="flex items-start gap-1.5">
-              <span className="shrink-0 pt-0.5">Observaciones</span>
-              <div className="border border-slate-700 px-1.5 py-1 min-h-[38px] w-full text-[11px] bg-white whitespace-pre-wrap">
-                {sheet.cierre.observaciones || '\u00A0'}
+          </div>
+
+          {/* 05. Cierre y Observaciones */}
+          <div>
+            <SectionHeading index="05" title="Cierre y Observaciones del Traslado" />
+            <div className="border border-slate-300 rounded-md overflow-hidden divide-y divide-slate-200">
+              <div className="grid grid-cols-12 divide-x divide-slate-200 items-center">
+                <DataCell
+                  label="Cancelado por"
+                  value={sheet.cierre.canceladoPor}
+                  className="col-span-9"
+                />
+                <div className="col-span-3 px-2.5 py-1.5 flex items-center justify-end">
+                  <CheckIndicator
+                    label="Se quedó camilla"
+                    checked={sheet.cierre.seQuedoCamilla}
+                  />
+                </div>
+              </div>
+              <div className="px-2.5 py-1.5 print:px-2 print:py-1">
+                <div className="text-[9.5px] print:text-[8.5px] font-medium text-slate-500 leading-tight mb-0.5">
+                  Observaciones
+                </div>
+                <div className="min-h-[32px] print:min-h-[24px] text-[11px] print:text-[10px] leading-snug text-slate-900 whitespace-pre-wrap">
+                  {sheet.cierre.observaciones || '—'}
+                </div>
               </div>
             </div>
           </div>
@@ -514,76 +542,130 @@ export const OfficialPrintView: React.FC<OfficialPrintViewProps> = ({ sheet, onB
           <SheetFooter />
         </section>
 
-        {/* PÁGINA 2 */}
-        <section className="print-page bg-white border border-slate-300 p-6 text-slate-900">
-          <SheetHeader />
+        {/* ==================== PÁGINA 2 ==================== */}
+        <section className="print-page bg-white border border-slate-200 rounded-xl shadow-xs p-6 text-slate-900">
+          <SheetHeader pageNumber={2} />
 
-          {/* Valoración del servicio */}
-          <div className="mb-4">
-            <div className="text-[12px] font-bold mb-1">Valoración del servicio</div>
-            <div className="border border-slate-800 p-2.5 text-[11px]">
-              <div className="mb-1 font-medium">Personal que valora</div>
-              <div className="border border-slate-800 p-2 min-h-[96px] whitespace-pre-wrap bg-white">
-                {sheet.valoracion.personalValora || '\u00A0'}
+          {/* Banda de referencia en página 2 */}
+          <div className="border border-slate-300 rounded-md overflow-hidden mb-4 print:mb-2.5 bg-slate-50/70">
+            <div className="grid grid-cols-12 divide-x divide-slate-200">
+              <div className="col-span-6 px-2.5 py-1.5 print:px-2 print:py-1 min-w-0">
+                <div className="text-[9.5px] print:text-[8.5px] font-medium text-slate-500 leading-tight mb-0.5">
+                  Folio de Servicio
+                </div>
+                <div className="text-[11px] print:text-[10px] font-mono tabular-nums font-bold text-red-700 break-words">
+                  {sheet.folio || 'Sin folio asignado'}
+                </div>
               </div>
+              <DataCell
+                label="Paciente"
+                value={sheet.pacienteNombre}
+                className="col-span-4"
+                valueClassName="font-semibold"
+              />
+              <DataCell label="Fecha" value={sheet.fecha} mono className="col-span-2" />
             </div>
           </div>
 
-          {/* Signos vitales + Criterios 1-4 */}
-          <div className="mb-4">
-            <div className="text-[12px] font-bold mb-1">Signos vitales</div>
-            <div className="border border-slate-800 grid grid-cols-12 text-[11px]">
-              <div className="col-span-5 border-r border-slate-800 p-4 space-y-2.5">
-                <div className="grid grid-cols-12 items-center gap-2">
-                  <span className="col-span-4 text-right font-medium">f/c</span>
-                  <PrintBox value={sheet.valoracion.fc} className="col-span-8" mono />
+          {/* 06. Valoración del servicio */}
+          <div className="mb-4 print:mb-2.5">
+            <SectionHeading index="06" title="Valoración del Servicio" />
+            <div className="border border-slate-300 rounded-md overflow-hidden">
+              <div className="px-3 py-2.5 print:px-2.5 print:py-2">
+                <div className="text-[9.5px] print:text-[8.5px] font-medium text-slate-500 mb-1">
+                  Personal que valora y notas de evaluación inicial
                 </div>
-                <div className="grid grid-cols-12 items-center gap-2">
-                  <span className="col-span-4 text-right font-medium">f/r</span>
-                  <PrintBox value={sheet.valoracion.fr} className="col-span-8" mono />
-                </div>
-                <div className="grid grid-cols-12 items-center gap-2">
-                  <span className="col-span-4 text-right font-medium">t/a</span>
-                  <PrintBox value={sheet.valoracion.ta} className="col-span-8" mono />
-                </div>
-                <div className="grid grid-cols-12 items-center gap-2">
-                  <span className="col-span-4 text-right font-medium">Glasgow</span>
-                  <PrintBox value={sheet.valoracion.glasgow} className="col-span-8" mono />
-                </div>
-                <div className="grid grid-cols-12 items-center gap-2">
-                  <span className="col-span-4 text-right font-medium">Glucosa</span>
-                  <PrintBox value={sheet.valoracion.glucosa} className="col-span-8" mono />
-                </div>
-              </div>
-
-              <div className="col-span-7 p-4 flex flex-col justify-center space-y-3">
-                <div className="flex items-center gap-2 pl-4">
-                  <span className="font-mono w-3">1</span>
-                  <PrintCheck checked={sheet.valoracion.criterio1} />
-                </div>
-                <div className="flex items-center gap-2 pl-16">
-                  <span className="font-mono w-3">2</span>
-                  <PrintCheck checked={sheet.valoracion.criterio2} />
-                </div>
-                <div className="flex items-center gap-2 pl-28">
-                  <span className="font-mono w-3">3</span>
-                  <PrintCheck checked={sheet.valoracion.criterio3} />
-                </div>
-                <div className="flex items-center gap-2 pl-40">
-                  <span className="font-mono w-3">4</span>
-                  <PrintCheck checked={sheet.valoracion.criterio4} />
+                <div className="min-h-[110px] print:min-h-[82px] text-[11.5px] print:text-[10.5px] leading-relaxed text-slate-900 whitespace-pre-wrap">
+                  {sheet.valoracion.personalValora || '—'}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Observaciones Página 2 */}
+          {/* 07. Signos vitales de seguimiento y Criterios 1-4 */}
           <div className="mb-4">
-            <div className="text-[12px] font-bold mb-1">Observaciones</div>
-            <div className="border border-slate-800 p-2.5 text-[11px]">
-              <div className="border border-slate-800 p-2.5 min-h-[240px] whitespace-pre-wrap bg-white">
-                {sheet.valoracion.observaciones || '\u00A0'}
+            <SectionHeading index="07" title="Signos Vitales de Seguimiento y Criterios de Valoración" />
+            <div className="border border-slate-300 rounded-md overflow-hidden grid grid-cols-12 divide-x divide-slate-200">
+              <div className="col-span-6 divide-y divide-slate-200">
+                <div className="px-3 py-1.5 bg-slate-50/80 text-[10px] font-semibold text-slate-700">
+                  Parámetros Clínicos de Seguimiento
+                </div>
+                <div className="grid grid-cols-12 divide-x divide-slate-200">
+                  <DataCell label="Frecuencia cardíaca (F/C)" value={sheet.valoracion.fc} mono className="col-span-6" />
+                  <DataCell label="Frecuencia resp. (F/R)" value={sheet.valoracion.fr} mono className="col-span-6" />
+                </div>
+                <div className="grid grid-cols-12 divide-x divide-slate-200">
+                  <DataCell label="Tensión arterial (T/A)" value={sheet.valoracion.ta} mono className="col-span-6" />
+                  <DataCell label="Escala de Glasgow" value={sheet.valoracion.glasgow} mono className="col-span-6" />
+                </div>
+                <div>
+                  <DataCell label="Glucosa capilar" value={sheet.valoracion.glucosa} mono />
+                </div>
               </div>
+
+              <div className="col-span-6 flex flex-col justify-between">
+                <div className="px-3 py-1.5 bg-slate-50/80 border-b border-slate-200 text-[10px] font-semibold text-slate-700">
+                  Criterios de Control (1 – 4)
+                </div>
+                <div className="p-3.5 grid grid-cols-2 gap-3 flex-1 items-center">
+                  {(
+                    [
+                      [1, sheet.valoracion.criterio1],
+                      [2, sheet.valoracion.criterio2],
+                      [3, sheet.valoracion.criterio3],
+                      [4, sheet.valoracion.criterio4],
+                    ] as const
+                  ).map(([num, active]) => (
+                    <div
+                      key={num}
+                      className={`px-3 py-2.5 rounded-md border flex items-center justify-between ${
+                        active
+                          ? 'border-teal-800/40 bg-teal-50/40'
+                          : 'border-slate-200 bg-white'
+                      }`}
+                    >
+                      <span className="text-[11px] font-medium text-slate-700">
+                        Criterio <span className="font-mono tabular-nums font-bold">{num}</span>
+                      </span>
+                      <CheckIndicator label={active ? 'Sí' : 'No'} checked={active} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 08. Observaciones Página 2 */}
+          <div className="mb-5 print:mb-3">
+            <SectionHeading index="08" title="Observaciones Clínicas de Seguimiento" />
+            <div className="border border-slate-300 rounded-md overflow-hidden">
+              <div className="px-3 py-2.5 print:px-2.5 print:py-2">
+                <div className="min-h-[250px] print:min-h-[185px] text-[11.5px] print:text-[10.5px] leading-relaxed text-slate-900 whitespace-pre-wrap">
+                  {sheet.valoracion.observaciones || '—'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Espacio limpio de validación y firma */}
+          <div className="grid grid-cols-12 gap-6 pt-3 mb-2 text-[10px] text-slate-600">
+            <div className="col-span-4 text-center pt-5 border-t border-slate-300">
+              <div className="font-medium text-slate-800 truncate">
+                {sheet.personal.operador || 'Operador de Ambulancia'}
+              </div>
+              <div className="text-[9px] text-slate-500">Operador</div>
+            </div>
+            <div className="col-span-4 text-center pt-5 border-t border-slate-300">
+              <div className="font-medium text-slate-800 truncate">
+                {sheet.personal.medico || sheet.personal.medicoValora || 'Médico / Paramédico'}
+              </div>
+              <div className="text-[9px] text-slate-500">Médico / Atención Prehospitalaria</div>
+            </div>
+            <div className="col-span-4 text-center pt-5 border-t border-slate-300">
+              <div className="font-medium text-slate-800 truncate">
+                {sheet.reporte.medicoRecibe || 'Médico Receptor en Hospital'}
+              </div>
+              <div className="text-[9px] text-slate-500">Sello y Firma de Recepción</div>
             </div>
           </div>
 

@@ -1,49 +1,79 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Copy,
+  Database,
   Download,
+  FileDown,
   FilePlus2,
+  Loader2,
   Printer,
   Search,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import {
+  ISSSTE_BASES_AMBULANCIAS,
   ServiceSheet,
   ServiceStatus,
   TIPO_SERVICIO_OPTIONS,
   TipoServicio,
 } from '../types/serviceSheet';
-import { exportSheetsAsCsv } from '../lib/serviceSheetRepo';
+import { downloadServiceSheetPdf } from '../lib/pdfExport';
+import { exportDatabaseJson, exportSheetsAsCsv } from '../lib/serviceSheetRepo';
 
 interface ServiceRegistryProps {
   sheets: ServiceSheet[];
   loading: boolean;
-  onCreateNew: () => void;
+  activeBase: string;
+  importingDb: boolean;
+  onCreateNew: (overrideBase?: string) => void;
   onCreateSample: () => void;
   onOpenSheet: (sheet: ServiceSheet) => void;
   onPrintSheet: (sheet: ServiceSheet) => void;
   onDuplicateSheet: (sheet: ServiceSheet) => void;
   onDeleteSheet: (sheetId: string) => Promise<void>;
+  onImportDatabaseJson: (rawJson: string) => Promise<void>;
   isAdmin: boolean;
 }
 
 export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
   sheets,
   loading,
+  activeBase,
+  importingDb,
   onCreateNew,
   onCreateSample,
   onOpenSheet,
   onPrintSheet,
   onDuplicateSheet,
   onDeleteSheet,
+  onImportDatabaseJson,
   isAdmin,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [baseFilter, setBaseFilter] = useState<string>('Todas');
   const [tipoFilter, setTipoFilter] = useState<TipoServicio | 'Todos'>('Todos');
   const [statusFilter, setStatusFilter] = useState<ServiceStatus | 'Todos'>('Todos');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const availableBases = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const b of ISSSTE_BASES_AMBULANCIAS) {
+      map.set(b.toLowerCase(), b);
+    }
+    for (const s of sheets) {
+      const clean = (s.personal?.baseAtiende || '').replace(/\s+/g, ' ').trim();
+      if (clean && !map.has(clean.toLowerCase())) {
+        map.set(clean.toLowerCase(), clean);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [sheets]);
 
   const stats = useMemo(() => {
     const total = sheets.length;
@@ -58,6 +88,14 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return sheets.filter((s) => {
+      if (baseFilter !== 'Todas') {
+        const sheetBase = (s.personal?.baseAtiende || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (baseFilter === '__sin_base__') {
+          if (sheetBase !== '') return false;
+        } else if (sheetBase !== baseFilter.toLowerCase()) {
+          return false;
+        }
+      }
       if (tipoFilter !== 'Todos' && !s.tipoServicio.includes(tipoFilter)) {
         return false;
       }
@@ -69,16 +107,19 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
         s.folio,
         s.pacienteNombre,
         s.ambulancia,
+        s.personal?.baseAtiende || '',
         s.reporte.hospital,
         s.reporte.destinoTraslado,
         s.reporte.probableDx,
+        s.reporte.cie10 || '',
+        s.reporte.cie9 || '',
         s.paciente.umf,
       ]
         .join(' ')
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [sheets, searchTerm, tipoFilter, statusFilter]);
+  }, [sheets, searchTerm, baseFilter, tipoFilter, statusFilter]);
 
   const handleConfirmDelete = async (id: string) => {
     setDeletingId(id);
@@ -90,6 +131,33 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
     }
   };
 
+  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const text = await file.text();
+    await onImportDatabaseJson(text);
+  };
+
+  const handleDownloadRowPdf = async (sheet: ServiceSheet) => {
+    setDownloadingPdfId(sheet.id);
+    setPdfError(null);
+    try {
+      await downloadServiceSheetPdf(sheet);
+    } catch (err) {
+      setPdfError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo generar el archivo PDF de la hoja seleccionada.',
+      );
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
+
+  const targetCreateBase =
+    baseFilter !== 'Todas' && baseFilter !== '__sin_base__' ? baseFilter : activeBase;
+
   return (
     <div className="space-y-6">
       {/* KPI Strip */}
@@ -99,7 +167,7 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
           <div className="text-2xl font-bold font-mono tabular-nums text-slate-900">
             {stats.total}
           </div>
-          <div className="text-xs text-slate-500 mt-1">Hojas en archivo personal</div>
+          <div className="text-xs text-slate-500 mt-1">Hojas guardadas en la base</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-5">
           <div className="text-xs font-medium text-slate-500 mb-1">Urgencias y Traslados</div>
@@ -124,38 +192,83 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
         </div>
       </div>
 
-      {/* Controles de búsqueda y filtrado */}
+      {/* Controles de búsqueda, base y respaldo */}
       <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="relative flex-1 min-w-[240px] max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar por folio, paciente, unidad, UMF o diagnóstico..."
-              className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
-            />
+          <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Buscar por folio, paciente, base, unidad o diagnóstico..."
+                className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
+              />
+            </div>
+
+            <select
+              aria-label="Filtrar por base operativa"
+              value={baseFilter}
+              onChange={(e) => setBaseFilter(e.target.value)}
+              className="px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-800/20 focus:border-teal-800"
+            >
+              <option value="Todas">Todas las bases</option>
+              {availableBases.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+              <option value="__sin_base__">Sin base asignada</option>
+            </select>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleFileImport}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={importingDb}
+              onClick={() => importInputRef.current?.click()}
+              title="Cargar registros desde un archivo de respaldo (.json) hacia la base de datos"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{importingDb ? 'Cargando...' : 'Importar Base (.json)'}</span>
+            </button>
             {sheets.length > 0 && (
-              <button
-                type="button"
-                onClick={() => exportSheetsAsCsv(filtered)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Exportar CSV</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => exportDatabaseJson(filtered, targetCreateBase)}
+                  title="Guardar respaldo portátil de los registros filtrados en archivo JSON"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>Guardar Base (.json)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportSheetsAsCsv(filtered)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Exportar CSV</span>
+                </button>
+              </>
             )}
             <button
               type="button"
-              onClick={onCreateNew}
+              onClick={() => onCreateNew(targetCreateBase)}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-teal-900 rounded-md hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FilePlus2 className="w-3.5 h-3.5" />
-              <span>Nueva Hoja</span>
+              <span>Nueva Hoja ({targetCreateBase})</span>
             </button>
           </div>
         </div>
@@ -204,6 +317,12 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
         </div>
       </div>
 
+      {pdfError && (
+        <div className="px-4 py-2.5 text-xs text-red-800 bg-red-50 border border-red-200 rounded-md">
+          {pdfError}
+        </div>
+      )}
+
       {/* Tabla de Registro */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
@@ -226,13 +345,13 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
             </h3>
             <p className="text-sm text-slate-500 leading-relaxed mb-6">
               {sheets.length === 0
-                ? 'Crea una nueva hoja de servicio o carga la plantilla de ejemplo para comenzar.'
-                : 'Ajusta el texto de búsqueda o los filtros de tipo de servicio y estado.'}
+                ? `Crea una nueva hoja de servicio en ${targetCreateBase}, importa una base .json o carga la plantilla de ejemplo para comenzar.`
+                : 'Ajusta el texto de búsqueda o los filtros de base, tipo de servicio y estado.'}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={onCreateNew}
+                onClick={() => onCreateNew(targetCreateBase)}
                 className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors cursor-pointer ${
                   sheets.length === 0
                     ? 'text-slate-700 border border-slate-300 bg-white hover:bg-slate-50'
@@ -240,7 +359,7 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
                 }`}
               >
                 <FilePlus2 className="w-4 h-4" />
-                <span>Nueva Hoja</span>
+                <span>Nueva Hoja ({targetCreateBase})</span>
               </button>
               {sheets.length === 0 && (
                 <button
@@ -263,7 +382,7 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
                   <th className="py-3 px-4 whitespace-nowrap">Fecha · Hora</th>
                   <th className="py-3 px-4">Paciente y UMF</th>
                   <th className="py-3 px-4">Tipo de Servicio</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Unidad</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Unidad · Base</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">Km</th>
                   <th className="py-3 px-4 whitespace-nowrap">Estado</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">Acciones</th>
@@ -290,7 +409,7 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
                       key={sheet.id}
                       className="hover:bg-slate-50/80 transition-colors group"
                     >
-                      <td className="py-2.5 px-4 font-mono tabular-nums font-semibold text-red-700 whitespace-nowrap">
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-semibold text-red-700 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => onOpenSheet(sheet)}
@@ -302,7 +421,7 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
                       <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
                         {sheet.fecha || '—'} · {sheet.hora || '—'}
                       </td>
-                      <td className="py-2.5 px-4 max-w-[260px]">
+                      <td className="py-2.5 px-4 max-w-[240px]">
                         <button
                           type="button"
                           onClick={() => onOpenSheet(sheet)}
@@ -319,8 +438,13 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
                           ? sheet.tipoServicio.join(' · ')
                           : 'Sin clasificar'}
                       </td>
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
-                        {sheet.ambulancia || '—'}
+                      <td className="py-2.5 px-4 text-xs whitespace-nowrap">
+                        <div className="font-mono tabular-nums text-slate-800">
+                          {sheet.ambulancia || '—'}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {sheet.personal?.baseAtiende || 'Sin base'}
+                        </div>
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
                         {sheet.kmRecorridos}
@@ -349,6 +473,19 @@ export const ServiceRegistry: React.FC<ServiceRegistryProps> = ({
                           </span>
                         ) : (
                           <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              title="Guardar PDF"
+                              disabled={downloadingPdfId === sheet.id}
+                              onClick={() => handleDownloadRowPdf(sheet)}
+                              className="p-1.5 text-slate-500 hover:text-teal-900 rounded hover:bg-teal-50 disabled:opacity-50 transition-colors cursor-pointer"
+                            >
+                              {downloadingPdfId === sheet.id ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <FileDown className="w-4 h-4" />
+                              )}
+                            </button>
                             <button
                               type="button"
                               title="Vista Oficial / Imprimir"

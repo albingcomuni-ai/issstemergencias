@@ -48,38 +48,38 @@ export const OriginDestinationSankey: React.FC<OriginDestinationSankeyProps> = (
       }
     }
 
-    const svgWidth = 1060;
-    const svgHeight = Math.max(340, maxNodesInAnyCol * 46 + 82);
-    const topPad = 42;
+    const svgWidth = 1140;
+    const svgHeight = Math.max(360, maxNodesInAnyCol * 54 + 92);
+    const topPad = 46;
     const bottomPad = 24;
-    const nodeGap = 14;
+    const nodeGap = 16;
     const nodeWidth = 16;
 
-    const leftMargin = numCols === 3 ? 235 : 245;
-    const rightMargin = numCols === 3 ? 245 : 255;
+    const leftMargin = numCols === 3 ? 265 : 280;
+    const rightMargin = numCols === 3 ? 265 : 280;
     const usableSpan = svgWidth - leftMargin - rightMargin - nodeWidth;
     const colStep = numCols > 1 ? usableSpan / (numCols - 1) : 0;
 
     const nodeMap: Record<string, PositionedNode> = {};
-    const colCentersX: number[] = [];
+    const colStartX: number[] = [];
 
     for (let c = 0; c < numCols; c++) {
       const colNodes = colBuckets[c] || [];
       const x = Math.round(leftMargin + c * colStep);
-      colCentersX.push(x + nodeWidth / 2);
+      colStartX.push(x);
 
       const totalGaps = Math.max(0, colNodes.length - 1) * nodeGap;
-      const availH = Math.max(80, svgHeight - topPad - bottomPad - totalGaps);
+      const availH = Math.max(120, svgHeight - topPad - bottomPad - totalGaps);
       const colValue = colNodes.reduce((acc, n) => acc + n.value, 0) || 1;
 
-      const minNodeH = 12;
+      const minNodeH = 20;
       const rawHeights = colNodes.map((n) => Math.max(minNodeH, (n.value / colValue) * availH));
       const sumRaw = rawHeights.reduce((a, b) => a + b, 0) || 1;
       const scale = sumRaw > availH ? availH / sumRaw : 1;
 
       let cursorY = topPad;
       colNodes.forEach((n, idx) => {
-        const h = Math.max(8, rawHeights[idx] * scale);
+        const h = Math.max(12, rawHeights[idx] * scale);
         nodeMap[n.id] = {
           ...n,
           x,
@@ -173,7 +173,8 @@ export const OriginDestinationSankey: React.FC<OriginDestinationSankeyProps> = (
       svgWidth,
       svgHeight,
       numCols,
-      colCentersX,
+      nodeWidth,
+      colStartX,
       nodes: Object.values(nodeMap),
       links: positionedLinks,
     };
@@ -191,7 +192,6 @@ export const OriginDestinationSankey: React.FC<OriginDestinationSankeyProps> = (
     hoveredNodeId ?? (pinnedTarget?.type === 'node' ? pinnedTarget.id : null);
   const activeLinkKey =
     hoveredLinkKey ?? (pinnedTarget?.type === 'link' ? pinnedTarget.key : null);
-  const hasActiveFilter = Boolean(activeNodeId || activeLinkKey);
 
   const activeLinkObj = activeLinkKey
     ? layout.links.find((l) => l.key === activeLinkKey) ?? null
@@ -199,13 +199,14 @@ export const OriginDestinationSankey: React.FC<OriginDestinationSankeyProps> = (
   const activeNodeObj = activeNodeId
     ? layout.nodes.find((n) => n.id === activeNodeId) ?? null
     : null;
+  const hasActiveFilter = Boolean(activeNodeObj || activeLinkObj);
 
   const connectedNodeIds: Record<string, boolean> = {};
-  if (activeNodeId) {
-    connectedNodeIds[activeNodeId] = true;
+  if (activeNodeObj) {
+    connectedNodeIds[activeNodeObj.id] = true;
     for (const l of layout.links) {
-      if (l.sourceId === activeNodeId) connectedNodeIds[l.targetId] = true;
-      if (l.targetId === activeNodeId) connectedNodeIds[l.sourceId] = true;
+      if (l.sourceId === activeNodeObj.id) connectedNodeIds[l.targetId] = true;
+      if (l.targetId === activeNodeObj.id) connectedNodeIds[l.sourceId] = true;
     }
   } else if (activeLinkObj) {
     connectedNodeIds[activeLinkObj.sourceId] = true;
@@ -216,35 +217,35 @@ export const OriginDestinationSankey: React.FC<OriginDestinationSankeyProps> = (
 
   return (
     <div className="space-y-3">
-      <div className="w-full overflow-x-auto">
+      <div className="w-full overflow-x-auto print:overflow-visible">
         <svg
           viewBox={`0 0 ${layout.svgWidth} ${layout.svgHeight}`}
-          className="w-full min-w-[700px] h-auto select-none"
+          className="w-full min-w-[680px] print:min-w-0 h-auto select-none"
           role="img"
           aria-label="Diagrama Sankey de flujos origen a destino de servicios de ambulancia"
         >
-          {/* Títulos de columnas */}
+          {/* Títulos de columnas alineados con sus barras */}
           {data.columnTitles.map((title, colIdx) => {
-            const x = layout.colCentersX[colIdx];
+            const colX = layout.colStartX[colIdx] ?? 0;
             const anchor =
               colIdx === 0
-                ? 'start'
+                ? 'end'
                 : colIdx === layout.numCols - 1
-                  ? 'end'
+                  ? 'start'
                   : 'middle';
             const labelX =
               colIdx === 0
-                ? 14
+                ? colX + layout.nodeWidth
                 : colIdx === layout.numCols - 1
-                  ? layout.svgWidth - 14
-                  : x;
+                  ? colX
+                  : colX + layout.nodeWidth / 2;
             return (
               <text
                 key={title}
                 x={labelX}
-                y={20}
+                y={22}
                 textAnchor={anchor}
-                className="fill-slate-500 text-[11px] font-semibold"
+                className="fill-slate-600 text-[11px] font-semibold"
               >
                 {title}
               </text>
@@ -255,9 +256,9 @@ export const OriginDestinationSankey: React.FC<OriginDestinationSankeyProps> = (
           <g>
             {layout.links.map((link) => {
               const isHighlighted =
-                activeLinkKey === link.key ||
-                (activeNodeId !== null &&
-                  (link.sourceId === activeNodeId || link.targetId === activeNodeId));
+                (activeLinkObj && activeLinkObj.key === link.key) ||
+                (activeNodeObj !== null &&
+                  (link.sourceId === activeNodeObj.id || link.targetId === activeNodeObj.id));
 
               const fillOpacity = !hasActiveFilter ? 0.34 : isHighlighted ? 0.72 : 0.08;
 
@@ -305,7 +306,7 @@ export const OriginDestinationSankey: React.FC<OriginDestinationSankeyProps> = (
                   ? node.x + node.w / 2
                   : node.x - 10;
               const textAnchor = isLastCol ? 'start' : isMidCol ? 'middle' : 'end';
-              const maxChars = isMidCol ? 23 : 30;
+              const maxChars = isMidCol ? 22 : 28;
               const pct =
                 data.totalServices > 0 ? ((node.value / data.totalServices) * 100).toFixed(0) : '0';
 
@@ -340,9 +341,9 @@ export const OriginDestinationSankey: React.FC<OriginDestinationSankeyProps> = (
                   />
                   {isMidCol && (
                     <rect
-                      x={labelX - 97}
+                      x={labelX - 96}
                       y={node.y + node.h / 2 - 9}
-                      width={194}
+                      width={192}
                       height={18}
                       rx={3}
                       fill="#FFFFFF"
@@ -411,7 +412,7 @@ export const OriginDestinationSankey: React.FC<OriginDestinationSankeyProps> = (
           <span>Pasa el cursor o haz clic en un nodo o flujo para inspeccionar detalles.</span>
         )}
 
-        <div className="flex items-center gap-3 text-[11px] text-slate-500">
+        <div className="no-print flex items-center gap-3 text-[11px] text-slate-500">
           <span>Haz clic en un flujo o nodo para fijar la selección</span>
           {pinnedTarget && (
             <button

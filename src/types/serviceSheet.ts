@@ -10,8 +10,23 @@ export const TIPO_SERVICIO_OPTIONS: TipoServicio[] = [
   'Otro',
 ];
 
+export const ISSSTE_BASES_AMBULANCIAS: string[] = [
+  'Base Central',
+  'Base Norte',
+  'Base Sur',
+  'Base Oriente',
+  'Base Poniente',
+  'Base Lindavista',
+  'Base Zaragoza',
+  'Base Tacuba',
+  'Base Xochimilco',
+  'Base Tlalpan',
+  'Base Cuautitlán',
+  'Base Ecatepec',
+];
+
 export const FIELD_LIMITS = {
-  folio: 40,
+  folio: 120,
   fecha: 20,
   hora: 20,
   pacienteNombre: 120,
@@ -32,6 +47,8 @@ export const FIELD_LIMITS = {
   hospital: 140,
   cargo: 80,
   probableDx: 250,
+  cie10: 140,
+  cie9: 140,
   vitalShort: 24,
   estadoPaciente: 160,
   numResponsiva: 60,
@@ -82,6 +99,8 @@ export interface ReporteInfo {
   cargo: string;
   tel: string;
   probableDx: string;
+  cie10?: string;
+  cie9?: string;
   ta: string;
   fc: string;
   temp: string;
@@ -206,20 +225,86 @@ export function getNowTimeStr(): string {
   return `${hh}:${mm}`;
 }
 
-export function generateSuggestedFolio(): string {
-  const now = new Date();
-  const yy = String(now.getFullYear()).slice(-2);
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const dd = String(now.getDate()).padStart(2, '0');
-  const seq = String(Math.floor(1000 + Math.random() * 9000));
-  return `ISS-${yy}${mm}${dd}-${seq}`;
+export const DEFAULT_FOLIO_BASE = 'Base de Ambulancias';
+
+function sanitizeFolioBase(base?: string | null): string {
+  const cleaned = (base ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || DEFAULT_FOLIO_BASE;
 }
 
-export function createEmptyServiceSheet(ownerId: string, folio?: string): ServiceSheetDraft {
+export function extractFolioSequence(folio?: string | null): number | null {
+  if (!folio) return null;
+  const match = folio
+    .trim()
+    .match(/^Issstemergencias-\d{4}-\d{2}-\d{2}-(\d{1,6})(?:-|$)/i);
+  if (!match) return null;
+  const parsed = Number.parseInt(match[1], 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+export function formatServiceFolio(
+  fecha?: string | null,
+  seq: number | string = 1,
+  base?: string | null,
+): string {
+  const cleanFecha = (fecha ?? '').trim() || getTodayDateStr();
+  const numericSeq =
+    typeof seq === 'number'
+      ? seq
+      : Number.parseInt(String(seq).replace(/\D/g, ''), 10);
+  const safeSeq = Number.isFinite(numericSeq) && numericSeq > 0 ? numericSeq : 1;
+  const seqStr = String(safeSeq).padStart(4, '0');
+  const cleanBase = sanitizeFolioBase(base);
+  return `Issstemergencias-${cleanFecha}-${seqStr}-${cleanBase}`.slice(0, FIELD_LIMITS.folio);
+}
+
+export function getNextFolioSequence(
+  sheets: Pick<ServiceSheetDraft, 'folio' | 'fecha'>[],
+  targetFecha?: string | null,
+): number {
+  const dateKey = (targetFecha ?? '').trim() || getTodayDateStr();
+  let maxSeq = 0;
+  for (const s of sheets) {
+    const folio = (s.folio ?? '').trim();
+    const match = folio.match(/^Issstemergencias-(\d{4}-\d{2}-\d{2})-(\d{1,6})(?:-|$)/i);
+    if (match && match[1] === dateKey) {
+      const parsed = Number.parseInt(match[2], 10);
+      if (Number.isFinite(parsed) && parsed > maxSeq) {
+        maxSeq = parsed;
+      }
+    }
+  }
+  return maxSeq + 1;
+}
+
+export function generateSuggestedFolio(options?: {
+  fecha?: string;
+  seq?: number | string;
+  base?: string;
+}): string {
+  return formatServiceFolio(options?.fecha, options?.seq ?? 1, options?.base);
+}
+
+export function createEmptyServiceSheet(
+  ownerId: string,
+  folio?: string,
+  options?: { fecha?: string; seq?: number; base?: string },
+): ServiceSheetDraft {
+  const fecha = options?.fecha?.trim() || getTodayDateStr();
+  const baseAtiende = options?.base?.trim() || '';
   return {
     ownerId,
-    folio: folio ?? generateSuggestedFolio(),
-    fecha: getTodayDateStr(),
+    folio:
+      folio ??
+      generateSuggestedFolio({
+        fecha,
+        seq: options?.seq ?? 1,
+        base: baseAtiende,
+      }),
+    fecha,
     hora: getNowTimeStr(),
     status: 'borrador',
     tipoServicio: [],
@@ -251,6 +336,8 @@ export function createEmptyServiceSheet(ownerId: string, folio?: string): Servic
       cargo: '',
       tel: '',
       probableDx: '',
+      cie10: '',
+      cie9: '',
       ta: '',
       fc: '',
       temp: '',
@@ -274,7 +361,7 @@ export function createEmptyServiceSheet(ownerId: string, folio?: string): Servic
       medico: '',
       paramedico: '',
       enfermero: '',
-      baseAtiende: '',
+      baseAtiende,
       turno: '',
       otro: '',
       radioOperador: '',
@@ -319,7 +406,13 @@ export function createEmptyServiceSheet(ownerId: string, folio?: string): Servic
 }
 
 export function createExampleFromPdf(ownerId: string): ServiceSheetDraft {
-  const base = createEmptyServiceSheet(ownerId, 'ISS-261209-0412');
+  const exampleFecha = '2026-12-09';
+  const exampleBase = 'Base Norte';
+  const base = createEmptyServiceSheet(
+    ownerId,
+    formatServiceFolio(exampleFecha, 1, exampleBase),
+    { fecha: exampleFecha, seq: 1, base: exampleBase },
+  );
   return {
     ...base,
     tipoServicio: ['Traslado', 'Otro'],
@@ -351,6 +444,8 @@ export function createExampleFromPdf(ownerId: string): ServiceSheetDraft {
       cargo: 'Jefa de Urgencias',
       tel: '55-2813-7200',
       probableDx: 'Síndrome coronario agudo en estudio, traslado programado a tercer nivel',
+      cie10: 'I20.0 - Angina inestable',
+      cie9: '93.96 - Otra oxigenoterapia (mascarilla / puntas nasales)',
       ta: '120/80',
       fc: '84 lpm',
       temp: '36.6 °C',
@@ -482,6 +577,8 @@ export function sanitizeServiceSheetForSave(
       cargo: clamp(draft.reporte.cargo, FIELD_LIMITS.cargo),
       tel: clamp(draft.reporte.tel, FIELD_LIMITS.tel),
       probableDx: clamp(draft.reporte.probableDx, FIELD_LIMITS.probableDx),
+      cie10: clamp(draft.reporte.cie10 ?? '', FIELD_LIMITS.cie10),
+      cie9: clamp(draft.reporte.cie9 ?? '', FIELD_LIMITS.cie9),
       ta: clamp(draft.reporte.ta, FIELD_LIMITS.vitalShort),
       fc: clamp(draft.reporte.fc, FIELD_LIMITS.vitalShort),
       temp: clamp(draft.reporte.temp, FIELD_LIMITS.vitalShort),

@@ -51,7 +51,7 @@ const MANUAL_SECTIONS: ManualSectionDoc[] = [
     steps: [
       'Inicia sesión con el botón "Iniciar sesión con Google". El sistema valida tu correo institucional/autorizado y carga tus registros de la nube.',
       'En el Tablero de Registro puedes buscar por Folio, Nombre del Paciente, Probable Diagnóstico, Ambulancia o Base, y filtrar por estado (Todos, Borrador, Completado, Cancelado).',
-      'Usa "Nueva Hoja" para iniciar un registro en blanco con folio sugerido automático (formato ISS-AAMMDD-XXXX).',
+      'Usa "Nueva Hoja" para iniciar un registro en blanco con folio sugerido automático (formato Issstemergencias-fecha-0001-base de ambulancias, consecutivo por fecha).',
       'Las hojas en estado Borrador pueden editarse o eliminarse. Una vez marcadas como Completado o Cancelado quedan protegidas contra edición; si necesitas reutilizar sus datos, pulsa "Duplicar".',
       'Pulsa "Exportar CSV" en el tablero para descargar el historial filtrado en hoja de cálculo compatible con Excel.',
     ],
@@ -95,7 +95,7 @@ const MANUAL_SECTIONS: ManualSectionDoc[] = [
       'Documentación clínica inicial, signos vitales, soporte vital, autorizaciones médicas y asignación del hospital receptor.',
     steps: [
       'Captura quién solicita el servicio, parentesco o puesto, hospital de origen, cargo y teléfono.',
-      'Registra el "Probable Dx" (diagnóstico presuntivo) de forma clara, ya que este campo alimenta las estadísticas de padecimientos en el Reporte Ejecutivo.',
+      'Registra el "Probable Dx" (diagnóstico presuntivo) y selecciona los códigos oficiales CIE-10 (diagnóstico) y CIE-9 (procedimiento/atención) desde los buscadores integrados, ya que alimentan las estadísticas clínicas del Reporte Ejecutivo.',
       'Completa los signos vitales iniciales: T/A, F/C, T°C, F/R, Glucosa y SpO2, además de las casillas Intubado y Aminas.',
       'Registra Médico que autoriza, Cargo, Médico que recibe, Área, N° de responsiva médica y marca si tiene liberación del MP cuando aplique.',
       'En "Destino del traslado", selecciona entre los 58 Hospitales Regionales, Centros Médicos Nacionales y Hospitales Generales del ISSSTE (junto con hospitales cercanos detectados en el mapa) o escribe un destino específico.',
@@ -112,7 +112,7 @@ const MANUAL_SECTIONS: ManualSectionDoc[] = [
       'Registra Operador, Médico, Paramédico, Enfermero, Base que atiende, Turno (Matutino, Vespertino, Nocturno, Fin de Semana) y Radio operador.',
       'Ingresa "Km de salida" y "Km de llegada": la plataforma calcula automáticamente "Km recorridos" (también puedes ajustarlo manualmente si es necesario).',
       'Captura la bitácora horaria completa: Llamada a la base, Cubriendo, Escena, Traslado, Hospital, Disponibilidad y Llegada a la base.',
-      'Selecciona el Nivel de combustible y registra la presión y porcentaje visual de los tanques de O2 Fijo y O2 Portátil (Vacío, 25%, 50%, 75%, 100%).',
+      'Selecciona el Nivel de combustible y registra la presión y el termómetro de nivel de los tanques de O2 Fijo y O2 Portátil (Vacío, 25%, 50%, 75%, 100%).',
       'Describe las condiciones mecánicas y de equipamiento de la unidad al concluir el servicio.',
     ],
     tip: 'Los campos Médico, Base que atiende, Turno y Ambulancia se reflejan directamente en las gráficas del Reporte Ejecutivo.',
@@ -138,10 +138,10 @@ const MANUAL_SECTIONS: ManualSectionDoc[] = [
     summary:
       'Emisión del formato oficial impreso y análisis estadístico operativo con diagrama de flujo origen–destino.',
     steps: [
-      'En "Vista Oficial / Imprimir", visualiza exactamente las 2 páginas tamaño Carta con el escudo de ISSSTEMERGENCIAS y las casillas oficiales. Pulsa "Imprimir / Guardar PDF" para generar tu documento.',
+      'En "Vista Oficial / Imprimir", visualiza exactamente las 2 páginas tamaño Carta con el escudo de ISSSTEMERGENCIAS y las casillas oficiales. Pulsa "Guardar PDF" para descargar el archivo PDF en 1 clic o "Imprimir" para enviarlo a impresora.',
       'En "Reporte Ejecutivo", filtra los servicios por rango de fechas, Base, Turno y Estado.',
       'Consulta los KPIs totales y el desglose estadístico por Colonia, Delegación/Municipio, Padecimiento, Base, Turno, Médico y Ambulancia.',
-      'Analiza el Diagrama Sankey Origen -> Destino para identificar las rutas de traslado con mayor demanda hospitalaria y exporta el resumen ejecutivo en CSV o PDF.',
+      'Analiza el Diagrama Sankey Origen -> Destino para identificar las rutas de traslado con mayor demanda hospitalaria y exporta el resumen ejecutivo con "Guardar PDF" o CSV.',
     ],
     tip: 'En el diálogo de impresión del navegador selecciona tamaño Carta (Letter) y orientación Vertical para que ambas páginas ajusten sin cortes.',
   },
@@ -156,8 +156,8 @@ const EXAMPLE_WALKTHROUGH_ROWS: {
   {
     seccion: '01 · Servicio y Paciente',
     campo: 'Folio / Tipo de Servicio',
-    valor: 'ISS-261209-0412 · Traslado, Otro',
-    nota: 'Folio único del servicio y clasificación múltiple.',
+    valor: 'Issstemergencias-2026-12-09-0001-Base Norte · Traslado, Otro',
+    nota: 'Folio consecutivo con estructura Issstemergencias-fecha-0001-base y clasificación múltiple.',
   },
   {
     seccion: '01 · Servicio y Paciente',
@@ -179,9 +179,9 @@ const EXAMPLE_WALKTHROUGH_ROWS: {
   },
   {
     seccion: '03 · Reporte Clínico',
-    campo: 'Probable Dx y Signos',
-    valor: 'Síndrome coronario agudo en estudio · T/A 120/80 · FC 84 · SpO2 96%',
-    nota: 'Alimenta la estadística por padecimiento en el Reporte Ejecutivo.',
+    campo: 'Probable Dx / CIE-10 / CIE-9',
+    valor: 'Síndrome coronario agudo · CIE-10: I20.0 · CIE-9: 93.96 · T/A 120/80 · SpO2 96%',
+    nota: 'Clasificación médica estandarizada para estadísticas clínicas y procedimientos.',
   },
   {
     seccion: '03 · Reporte Clínico',
@@ -292,7 +292,7 @@ export const ManualGuideView: React.FC<ManualGuideViewProps> = ({
               Video Tutorial · Flujo completo con ejemplo real
             </h2>
             <p className="text-xs text-slate-500">
-              Recorrido guiado de 41 segundos por los 6 pasos clave del sistema usando el folio de ejemplo ISS-261209-0412.
+              Recorrido guiado de 41 segundos por los 6 pasos clave del sistema usando el ejemplo de traslado desde Base Norte.
             </p>
           </div>
 
@@ -422,7 +422,7 @@ export const ManualGuideView: React.FC<ManualGuideViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
           <div>
             <div className="text-xs font-semibold text-amber-800 mb-0.5">
-              CASO PRÁCTICO RESUELTO · FOLIO ISS-261209-0412
+              CASO PRÁCTICO RESUELTO · FOLIO Issstemergencias-2026-12-09-0001-Base Norte
             </div>
             <h2 className="text-lg font-bold text-slate-900">
               Ejemplo completo: Traslado por Síndrome Coronario Agudo

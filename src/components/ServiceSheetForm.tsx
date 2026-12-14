@@ -3,11 +3,13 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  FileDown,
   FileText,
   Loader2,
   Lock,
   MapPin,
   Printer,
+  RotateCcw,
   Save,
   Search,
   Sparkles,
@@ -21,24 +23,38 @@ import {
   ISSSTE_HOSPITALES_GENERALES,
   ISSSTE_HOSPITALES_REGIONALES,
 } from '../lib/isssteCatalog';
+import {
+  CIE10_CATALOG,
+  CIE9_CATALOG,
+  formatCieOption,
+} from '../lib/cieCatalog';
 import { DomicilioGeoResult } from '../lib/domicilioGeo';
+import { downloadServiceSheetPdf } from '../lib/pdfExport';
 import { SepomexLookupResult, lookupCodigoPostal } from '../lib/sepomex';
 import { AmbulanceRouteEstimator, HospitalCandidate } from './AmbulanceRouteEstimator';
+import { CieSelectorField } from './CieSelectorField';
 import { DomicilioCalleInputs } from './DomicilioCalleInputs';
-import { IssstemergenciasEmblem } from './InstitutionalMarks';
+import { AmbulanceThumbnail, IssstemergenciasEmblem } from './InstitutionalMarks';
+import { OxygenThermometer } from './OxygenThermometer';
 import {
   FIELD_LIMITS,
+  ISSSTE_BASES_AMBULANCIAS,
+  ServiceSheet,
   ServiceSheetDraft,
   ServiceStatus,
   SexoPaciente,
   TIPO_SERVICIO_OPTIONS,
   TipoServicio,
   createExampleFromPdf,
+  extractFolioSequence,
+  formatServiceFolio,
+  getNextFolioSequence,
   getNowTimeStr,
 } from '../types/serviceSheet';
 
 interface ServiceSheetFormProps {
   draft: ServiceSheetDraft;
+  existingSheets?: ServiceSheet[];
   onChange: (next: ServiceSheetDraft) => void;
   onSave: (targetStatus?: ServiceStatus) => Promise<void>;
   onPrintPreview: () => void;
@@ -91,6 +107,7 @@ const monoInputBase = `${inputBase} font-mono tabular-nums`;
 
 export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
   draft,
+  existingSheets = [],
   onChange,
   onSave,
   onPrintPreview,
@@ -110,13 +127,16 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [geolocateSeq, setGeolocateSeq] = useState(0);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
+  const folioManuallyEditedRef = useRef<boolean>(Boolean(draft.id));
   const latestDraftRef = useRef(draft);
   useEffect(() => {
     latestDraftRef.current = draft;
   }, [draft]);
 
   useEffect(() => {
+    folioManuallyEditedRef.current = Boolean(draft.id);
     setSepomexResult(null);
     setSepomexError(null);
     setDiscoveredHospitals([]);
@@ -250,8 +270,20 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
   const updateReporte = (patch: Partial<ServiceSheetDraft['reporte']>) =>
     onChange({ ...draft, reporte: { ...draft.reporte, ...patch } });
 
-  const updatePersonal = (patch: Partial<ServiceSheetDraft['personal']>) =>
-    onChange({ ...draft, personal: { ...draft.personal, ...patch } });
+  const updatePersonal = (patch: Partial<ServiceSheetDraft['personal']>) => {
+    const nextPersonal = { ...draft.personal, ...patch };
+    let nextFolio = draft.folio;
+    if (!isLocked && 'baseAtiende' in patch && !folioManuallyEditedRef.current) {
+      const seq =
+        extractFolioSequence(draft.folio) ??
+        getNextFolioSequence(
+          existingSheets.filter((s) => s.id !== draft.id),
+          draft.fecha,
+        );
+      nextFolio = formatServiceFolio(draft.fecha, seq, nextPersonal.baseAtiende);
+    }
+    onChange({ ...draft, folio: nextFolio, personal: nextPersonal });
+  };
 
   const updateUnidad = (patch: Partial<ServiceSheetDraft['unidad']>) => {
     const nextUnidad = { ...draft.unidad, ...patch };
@@ -278,6 +310,7 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
 
   const handleLoadSample = () => {
     if (isLocked) return;
+    folioManuallyEditedRef.current = false;
     const sample = createExampleFromPdf(draft.ownerId);
     onChange({
       ...sample,
@@ -302,6 +335,22 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
     await onSave(targetStatus);
   };
 
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
+    setValidationError(null);
+    try {
+      await downloadServiceSheetPdf(draft);
+    } catch (err) {
+      setValidationError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo generar el archivo PDF de la hoja de servicio.',
+      );
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   const statusLabel =
     draft.status === 'completado'
       ? 'Completado'
@@ -320,7 +369,7 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
               <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
                 <span>{draft.id ? 'Edición de Hoja' : 'Nueva Hoja de Servicio'}</span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono">{draft.folio || 'Sin folio'}</span>
+                <span className="font-mono break-all sm:break-normal">{draft.folio || 'Sin folio'}</span>
                 <span aria-hidden="true">·</span>
                 <span
                   className={
@@ -358,6 +407,19 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Vista Oficial / Imprimir</span>
+            </button>
+            <button
+              type="button"
+              disabled={downloadingPdf}
+              onClick={handleDownloadPdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 bg-white rounded-md hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {downloadingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileDown className="w-3.5 h-3.5" />
+              )}
+              <span>{downloadingPdf ? 'Generando PDF...' : 'Guardar PDF'}</span>
             </button>
             {draft.id && (
               <button
@@ -461,12 +523,30 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
                   disabled={isLocked}
                   maxLength={FIELD_LIMITS.fecha}
                   value={draft.fecha}
-                  onChange={(e) => onChange({ ...draft, fecha: e.target.value })}
+                  onChange={(e) => {
+                    const nextFecha = e.target.value;
+                    let nextFolio = draft.folio;
+                    if (!isLocked && !folioManuallyEditedRef.current) {
+                      const nextSeq =
+                        existingSheets.length > 0
+                          ? getNextFolioSequence(
+                              existingSheets.filter((s) => s.id !== draft.id),
+                              nextFecha,
+                            )
+                          : (extractFolioSequence(draft.folio) ?? 1);
+                      nextFolio = formatServiceFolio(
+                        nextFecha,
+                        nextSeq,
+                        draft.personal.baseAtiende,
+                      );
+                    }
+                    onChange({ ...draft, fecha: nextFecha, folio: nextFolio });
+                  }}
                   className={monoInputBase}
                 />
               </div>
 
-              <div className="md:col-span-3">
+              <div className="md:col-span-2">
                 <FieldLabel htmlFor="sheet-hora">Hora</FieldLabel>
                 <div className="flex gap-1.5">
                   <input
@@ -491,20 +571,55 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
                 </div>
               </div>
 
-              <div className="md:col-span-6">
+              <div className="md:col-span-7">
                 <FieldLabel htmlFor="sheet-folio" required>
                   Folio
                 </FieldLabel>
-                <input
-                  id="sheet-folio"
-                  type="text"
-                  disabled={isLocked}
-                  maxLength={FIELD_LIMITS.folio}
-                  placeholder="Ej. ISS-261209-0412"
-                  value={draft.folio}
-                  onChange={(e) => onChange({ ...draft, folio: e.target.value })}
-                  className="w-full px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-white border-2 border-red-600 rounded-md text-red-700 placeholder:text-red-300 focus:outline-none focus:ring-2 focus:ring-red-500/20 disabled:bg-slate-50"
-                />
+                <div className="flex gap-1.5">
+                  <input
+                    id="sheet-folio"
+                    type="text"
+                    disabled={isLocked}
+                    maxLength={FIELD_LIMITS.folio}
+                    placeholder="Ej. Issstemergencias-2026-12-11-0001-Base Central"
+                    value={draft.folio}
+                    onChange={(e) => {
+                      folioManuallyEditedRef.current = true;
+                      onChange({ ...draft, folio: e.target.value });
+                    }}
+                    className="w-full px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-white border-2 border-red-600 rounded-md text-red-700 placeholder:text-red-300 focus:outline-none focus:ring-2 focus:ring-red-500/20 disabled:bg-slate-50"
+                  />
+                  {!isLocked && (
+                    <button
+                      type="button"
+                      title="Regenerar folio automático (Issstemergencias-fecha-0001-base)"
+                      onClick={() => {
+                        folioManuallyEditedRef.current = false;
+                        const nextSeq =
+                          existingSheets.length > 0
+                            ? getNextFolioSequence(
+                                existingSheets.filter((s) => s.id !== draft.id),
+                                draft.fecha,
+                              )
+                            : (extractFolioSequence(draft.folio) ?? 1);
+                        onChange({
+                          ...draft,
+                          folio: formatServiceFolio(
+                            draft.fecha,
+                            nextSeq,
+                            draft.personal.baseAtiende,
+                          ),
+                        });
+                      }}
+                      className="px-2.5 py-2 text-xs font-medium text-slate-600 border border-slate-300 rounded-md hover:bg-slate-50 shrink-0 cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Estructura: <span className="font-mono">Issstemergencias-fecha-0001-base de ambulancias</span> (se actualiza con Fecha y Base que atiende).
+                </p>
               </div>
             </div>
 
@@ -1000,17 +1115,77 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
                 className={monoInputBase}
               />
             </div>
-            <div className="md:col-span-12">
-              <FieldLabel htmlFor="rep-dx">Probable Dx</FieldLabel>
-              <input
-                id="rep-dx"
-                type="text"
-                disabled={isLocked}
-                maxLength={FIELD_LIMITS.probableDx}
-                value={draft.reporte.probableDx}
-                onChange={(e) => updateReporte({ probableDx: e.target.value })}
-                className={inputBase}
-              />
+            <div className="md:col-span-12 space-y-3">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="rep-dx" className="block text-[12px] font-medium text-slate-600">
+                    Probable Dx (Descripción clínica)
+                  </label>
+                  {!isLocked && draft.reporte.cie10 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const titlePart = draft.reporte.cie10
+                          ?.replace(/^[A-Z0-9.]+\s*-\s*/i, '')
+                          .trim();
+                        if (titlePart) {
+                          updateReporte({
+                            probableDx: titlePart.slice(0, FIELD_LIMITS.probableDx),
+                          });
+                        }
+                      }}
+                      className="text-[11px] font-medium text-teal-900 hover:underline cursor-pointer"
+                    >
+                      Copiar descripción de CIE-10
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="rep-dx"
+                  type="text"
+                  disabled={isLocked}
+                  maxLength={FIELD_LIMITS.probableDx}
+                  placeholder="Descripción clínica o selecciona un código CIE-10 abajo..."
+                  value={draft.reporte.probableDx}
+                  onChange={(e) => updateReporte({ probableDx: e.target.value })}
+                  className={inputBase}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3.5 bg-slate-50/80 border border-slate-200 rounded-md">
+                <CieSelectorField
+                  id="rep-cie10"
+                  badge="CIE-10"
+                  label="Diagnóstico (CIE-10)"
+                  value={draft.reporte.cie10 || ''}
+                  placeholder="Buscar código o diagnóstico (ej. I21.9, infarto, asma)..."
+                  catalog={CIE10_CATALOG}
+                  disabled={isLocked}
+                  maxLength={FIELD_LIMITS.cie10}
+                  onChange={(val) => updateReporte({ cie10: val })}
+                  onSelectEntry={(entry) => {
+                    const formatted = formatCieOption(entry, FIELD_LIMITS.cie10);
+                    const patch: Partial<ServiceSheetDraft['reporte']> = {
+                      cie10: formatted,
+                    };
+                    if (!draft.reporte.probableDx.trim()) {
+                      patch.probableDx = entry.title.slice(0, FIELD_LIMITS.probableDx);
+                    }
+                    updateReporte(patch);
+                  }}
+                />
+                <CieSelectorField
+                  id="rep-cie9"
+                  badge="CIE-9"
+                  label="Procedimiento / Atención (CIE-9)"
+                  value={draft.reporte.cie9 || ''}
+                  placeholder="Buscar código o procedimiento (ej. 93.96, RCP, oxígeno)..."
+                  catalog={CIE9_CATALOG}
+                  disabled={isLocked}
+                  maxLength={FIELD_LIMITS.cie9}
+                  onChange={(val) => updateReporte({ cie9: val })}
+                />
+              </div>
             </div>
           </div>
 
@@ -1366,16 +1541,23 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
               />
             </div>
             <div className="md:col-span-4">
-              <FieldLabel htmlFor="per-base">Base que atiende</FieldLabel>
+              <FieldLabel htmlFor="per-base">Base que atiende (para folio)</FieldLabel>
               <input
                 id="per-base"
                 type="text"
+                list="issste-bases-ambulancias"
                 disabled={isLocked}
                 maxLength={FIELD_LIMITS.baseAtiende}
+                placeholder="Ej. Base Central, Base Norte, Base Sur"
                 value={draft.personal.baseAtiende}
                 onChange={(e) => updatePersonal({ baseAtiende: e.target.value })}
                 className={inputBase}
               />
+              <datalist id="issste-bases-ambulancias">
+                {ISSSTE_BASES_AMBULANCIAS.map((b) => (
+                  <option key={b} value={b} />
+                ))}
+              </datalist>
             </div>
             <div className="md:col-span-4">
               <FieldLabel htmlFor="per-turno">Turno</FieldLabel>
@@ -1431,16 +1613,19 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
           <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
               <FieldLabel htmlFor="uni-amb">Ambulancia</FieldLabel>
-              <input
-                id="uni-amb"
-                type="text"
-                disabled={isLocked}
-                maxLength={FIELD_LIMITS.ambulancia}
-                placeholder="Ej. AMB-042"
-                value={draft.ambulancia}
-                onChange={(e) => onChange({ ...draft, ambulancia: e.target.value })}
-                className={monoInputBase}
-              />
+              <div className="flex items-center gap-2">
+                <AmbulanceThumbnail className="h-[38px] w-12" />
+                <input
+                  id="uni-amb"
+                  type="text"
+                  disabled={isLocked}
+                  maxLength={FIELD_LIMITS.ambulancia}
+                  placeholder="Ej. AMB-042"
+                  value={draft.ambulancia}
+                  onChange={(e) => onChange({ ...draft, ambulancia: e.target.value })}
+                  className={monoInputBase}
+                />
+              </div>
             </div>
             <div>
               <FieldLabel htmlFor="uni-kmsal">Km de salida</FieldLabel>
@@ -1552,7 +1737,7 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
 
           <div className="pt-4 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="grid grid-cols-12 gap-2 items-end">
-              <div className="col-span-7">
+              <div className="col-span-12 sm:col-span-5">
                 <FieldLabel htmlFor="uni-o2fijo">O2 Fijo (PSI / Observación)</FieldLabel>
                 <input
                   id="uni-o2fijo"
@@ -1565,26 +1750,34 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
                   className={monoInputBase}
                 />
               </div>
-              <div className="col-span-5">
-                <FieldLabel htmlFor="uni-o2fijo-niv">Nivel tanque</FieldLabel>
-                <select
-                  id="uni-o2fijo-niv"
-                  disabled={isLocked}
-                  value={draft.unidad.o2FijoNivel}
-                  onChange={(e) => updateUnidad({ o2FijoNivel: e.target.value })}
-                  className={inputBase}
-                >
-                  {O2_LEVEL_OPTIONS.map((lvl) => (
-                    <option key={lvl} value={lvl}>
-                      {lvl}
-                    </option>
-                  ))}
-                </select>
+              <div className="col-span-12 sm:col-span-7">
+                <FieldLabel htmlFor="uni-o2fijo-niv">Nivel tanque (termómetro)</FieldLabel>
+                <div className="flex items-center gap-2.5">
+                  <select
+                    id="uni-o2fijo-niv"
+                    disabled={isLocked}
+                    value={draft.unidad.o2FijoNivel}
+                    onChange={(e) => updateUnidad({ o2FijoNivel: e.target.value })}
+                    className={inputBase}
+                  >
+                    {O2_LEVEL_OPTIONS.map((lvl) => (
+                      <option key={lvl} value={lvl}>
+                        {lvl}
+                      </option>
+                    ))}
+                  </select>
+                  <OxygenThermometer
+                    level={draft.unidad.o2FijoNivel}
+                    showLabel={false}
+                    showTankImage
+                    tankVariant="fixed"
+                  />
+                </div>
               </div>
             </div>
 
             <div className="grid grid-cols-12 gap-2 items-end">
-              <div className="col-span-7">
+              <div className="col-span-12 sm:col-span-5">
                 <FieldLabel htmlFor="uni-o2port">O2 Portátil (PSI / Observación)</FieldLabel>
                 <input
                   id="uni-o2port"
@@ -1597,21 +1790,29 @@ export const ServiceSheetForm: React.FC<ServiceSheetFormProps> = ({
                   className={monoInputBase}
                 />
               </div>
-              <div className="col-span-5">
-                <FieldLabel htmlFor="uni-o2port-niv">Nivel tanque</FieldLabel>
-                <select
-                  id="uni-o2port-niv"
-                  disabled={isLocked}
-                  value={draft.unidad.o2PortatilNivel}
-                  onChange={(e) => updateUnidad({ o2PortatilNivel: e.target.value })}
-                  className={inputBase}
-                >
-                  {O2_LEVEL_OPTIONS.map((lvl) => (
-                    <option key={lvl} value={lvl}>
-                      {lvl}
-                    </option>
-                  ))}
-                </select>
+              <div className="col-span-12 sm:col-span-7">
+                <FieldLabel htmlFor="uni-o2port-niv">Nivel tanque (termómetro)</FieldLabel>
+                <div className="flex items-center gap-2.5">
+                  <select
+                    id="uni-o2port-niv"
+                    disabled={isLocked}
+                    value={draft.unidad.o2PortatilNivel}
+                    onChange={(e) => updateUnidad({ o2PortatilNivel: e.target.value })}
+                    className={inputBase}
+                  >
+                    {O2_LEVEL_OPTIONS.map((lvl) => (
+                      <option key={lvl} value={lvl}>
+                        {lvl}
+                      </option>
+                    ))}
+                  </select>
+                  <OxygenThermometer
+                    level={draft.unidad.o2PortatilNivel}
+                    showLabel={false}
+                    showTankImage
+                    tankVariant="portable"
+                  />
+                </div>
               </div>
             </div>
 
